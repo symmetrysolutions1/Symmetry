@@ -188,6 +188,31 @@
   letter-spacing: .08em;
 }
 
+.colombiaView {
+  position: absolute;
+  z-index: 4;
+  top: 27px;
+  right: 8px;
+  min-height: 36px;
+  padding: 0 10px;
+  color: #f7fffc;
+  border: 1px solid #98b9ae;
+  border-radius: 4px;
+  background: #132623;
+  font: 600 12px/1.2 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.colombiaView:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.colombiaView:focus-visible {
+  outline: 2px solid #f7fffc;
+  outline-offset: 2px;
+}
+
 .mapGrid,
 .mapContours,
 .satelliteBadge,

@@ -55,6 +55,9 @@ const colombiaDepartments = [
   { code: "94", name: "Guainía" }, { code: "95", name: "Guaviare" }, { code: "97", name: "Vaupés" }, { code: "99", name: "Vichada" },
 ];
 
+const colombiaBounds: [[number, number], [number, number]] = [[-82, -4.35], [-66.8, 13.65]];
+const colombiaFitOptions = { padding: 24, maxZoom: 6 };
+
 const emptyProfile: UserProfile = {
   fullName: "",
   contactEmail: "",
@@ -322,6 +325,7 @@ export function ServerConsole() {
           container: mapElementRef.current,
           style: {
             version: 8,
+            glyphs: `${window.location.origin}/fonts/server-map/{fontstack}/{range}.pbf`,
             sources: {
               "server-satellite": {
                 type: "raster",
@@ -329,6 +333,11 @@ export function ServerConsole() {
                 tileSize: 256,
                 maxzoom: 19,
                 attribution: "Tiles © Esri, Maxar, Earthstar Geographics, and the GIS User Community",
+              },
+              "server-departments": {
+                type: "geojson",
+                data: "/maps/colombia-departments.geojson",
+                attribution: '<a href="https://geoportal.dane.gov.co/mparcgis/rest/services/Divipola/Serv_DIVIPOLA_MGN_2025/FeatureServer/319">DANE · MGN 2025</a>',
               },
               "server-polygon": {
                 type: "geojson",
@@ -341,6 +350,45 @@ export function ServerConsole() {
             },
             layers: [
               { id: "server-satellite", type: "raster", source: "server-satellite" },
+              {
+                id: "server-department-outline",
+                type: "line",
+                source: "server-departments",
+                minzoom: 3,
+                filter: ["==", ["geometry-type"], "Polygon"],
+                paint: { "line-color": "#172222", "line-width": 3, "line-opacity": 0.72 },
+              },
+              {
+                id: "server-department-boundary",
+                type: "line",
+                source: "server-departments",
+                minzoom: 3,
+                filter: ["==", ["geometry-type"], "Polygon"],
+                paint: { "line-color": "#d5eee8", "line-width": 1.25, "line-opacity": 0.85 },
+              },
+              {
+                id: "server-department-name",
+                type: "symbol",
+                source: "server-departments",
+                minzoom: 3,
+                maxzoom: 13,
+                filter: ["==", ["geometry-type"], "Point"],
+                layout: {
+                  "text-field": ["get", "name"],
+                  "text-font": ["Open Sans Semibold"],
+                  "text-size": ["interpolate", ["linear"], ["zoom"], 4, 11, 8, 15],
+                  "text-max-width": 9,
+                  "text-anchor": ["match", ["get", "code"], "88", "left", "center"],
+                  "text-offset": ["match", ["get", "code"], "88", ["literal", [1.5, 0]], ["literal", [0, 0]]],
+                  "text-padding": 3,
+                  "symbol-sort-key": ["get", "sortKey"],
+                },
+                paint: {
+                  "text-color": "#f7fffc",
+                  "text-halo-color": "#162322",
+                  "text-halo-width": 1.5,
+                },
+              },
               {
                 id: "server-polygon-fill",
                 type: "fill",
@@ -387,8 +435,8 @@ export function ServerConsole() {
               },
             ],
           },
-          center: [-74.08, 4.65],
-          zoom: 6,
+          bounds: colombiaBounds,
+          fitBoundsOptions: colombiaFitOptions,
           minZoom: 2,
           maxZoom: 18,
           renderWorldCopies: true,
@@ -875,6 +923,15 @@ export function ServerConsole() {
             {mapError && <div className={styles.mapLoadNotice}>MAP ENGINE OFFLINE / CHECK SATELLITE LINK</div>}
             {scanStatus === "capturing" && <div className={styles.scanGridOverlay} aria-hidden="true" />}
             <div className={styles.satelliteBadge}>{mapError ? "SATELLITE LINK / OFFLINE" : mapReady ? "ESRI WORLD IMAGERY / ONLINE" : "SATELLITE LINK / CONNECTING"}</div>
+            <button
+              className={styles.colombiaView}
+              type="button"
+              disabled={!mapReady}
+              aria-label="Ver Colombia en el mapa"
+              onClick={() => mapRef.current?.fitBounds(colombiaBounds, { ...colombiaFitOptions, duration: 650 })}
+            >
+              Ver Colombia
+            </button>
             {scanStatus === "capturing" && <span className={styles.gpsFocus} aria-label="GPS position"><i /><small>{locationStatus === "ready" ? "GPS LOCK" : "GPS SEARCH"}</small></span>}
             {!mapReady && points.length > 1 && <svg className={styles.polygonSvg} viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Captured parcel boundary"><polyline points={points.map((_, index) => `${41 + (index % 4) * 10},${38 + (index % 3) * 13}`).join(" ")} /><polyline className={points.length >= 3 ? styles.polygonClosed : ""} points={points.length >= 3 ? `${points.map((_, index) => `${41 + (index % 4) * 10},${38 + (index % 3) * 13}`).join(" ")} 41,38` : ""} /></svg>}
             {!mapReady && points.map((point, index) => <span className={styles.vertex} key={`${point.lat}-${point.lon}`} style={{ left: `${41 + (index % 4) * 10}%`, top: `${38 + (index % 3) * 13}%` }}>{index + 1}</span>)}
