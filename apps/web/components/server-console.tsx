@@ -378,6 +378,8 @@ export function ServerConsole() {
                   "text-font": ["Open Sans Semibold"],
                   "text-size": ["interpolate", ["linear"], ["zoom"], 4, 11, 8, 15],
                   "text-max-width": 9,
+                  "text-anchor": ["match", ["get", "code"], "88", "left", "center"],
+                  "text-offset": ["match", ["get", "code"], "88", ["literal", [1.5, 0]], ["literal", [0, 0]]],
                   "text-padding": 3,
                   "symbol-sort-key": ["get", "sortKey"],
                 },
@@ -925,7 +927,7 @@ export function ServerConsole() {
               className={styles.colombiaView}
               type="button"
               disabled={!mapReady}
-              aria-label="Volver a la vista de Colombia"
+              aria-label="Ver Colombia en el mapa"
               onClick={() => mapRef.current?.fitBounds(colombiaBounds, { ...colombiaFitOptions, duration: 650 })}
             >
               Ver Colombia
