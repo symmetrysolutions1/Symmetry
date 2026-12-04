@@ -322,8 +322,7 @@
 .passportGeo strong { color: #fff; font: 10px var(--telemetry, monospace); }
 .passportGeo span { color: #fff; font: 8px var(--telemetry, monospace); }
 .passportVertices { border-color: rgba(201,255,63,.25); background: rgba(201,255,63,.05); }
-.passportVertices > div { display: grid; gap: 3px; max-height: 116px; overflow-y: auto; scrollbar-width: none; }
-.passportVertices > div::-webkit-scrollbar { display: none; }
+.passportVertices > div { display: grid; gap: 3px; }
 .passportVertices span { color: #fff; font: 8px var(--telemetry, monospace); }
 .passportDate { color: #fff; font: 7px var(--telemetry, monospace); letter-spacing: .04em; }
 
@@ -368,7 +367,6 @@
 .passportOverlay .passportGeo strong { font-weight: 700; }
 .passportOverlay .passportGeo span { font-weight: 400; }
 .passportOverlay .passportVertices { border-radius: 9px; }
-.passportOverlay .passportVertices > div { max-height: none; overflow: visible; }
 .passportOverlay .passportVertices span { font-weight: 500; }
 .passportOverlay .passportDate { font-weight: 400; }
 
@@ -419,12 +417,6 @@
 .passportOverlay .passportGeo strong { font-size: 12px; line-height: 1.05; }
 .passportOverlay .passportGeo span { font-size: 9px; line-height: 1.05; }
 .coordinates b { font-weight: 700; }
-.passportOverlay .passportVertices > div {
-  max-height: 112px;
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-.passportOverlay .passportVertices > div::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
 /* Map orientation controls stay anchored to the visor corner. */
 .zoomControls { top: 10px !important; left: 10px !important; right: auto !important; transform: none !important; }
@@ -538,22 +530,92 @@
   display: grid;
   grid-template-rows: auto auto auto auto auto;
   align-content: start;
-  gap: 6px;
-  height: 100%;
+  gap: clamp(8px, 1.55dvh, 13px);
+  height: auto;
+  max-height: 100%;
   min-height: 0;
-  padding: 12px 14px;
+  padding: clamp(13px, 2.4dvh, 20px) clamp(12px, 3.5vw, 17px);
   overflow-y: auto;
 }
-.passportOverlay .passportHeader { min-height: 68px; box-sizing: border-box; align-items: start; padding: 12px 13px; }
-.passportOverlay .passportHeader h3 { margin-top: 4px; font-size: 21px; line-height: 1.05; }
-.passportLocationSubtitle { max-width: 100%; margin: 5px 0 0; color: #3f3e39; font: 10px/1.25 var(--future, sans-serif); font-weight: 600; overflow-wrap: anywhere; }
+.passportOverlay .passportHeader {
+  position: relative;
+  display: grid;
+  grid-template-columns: clamp(86px, 25vw, 108px) minmax(0, 1fr);
+  column-gap: clamp(9px, 2.5vw, 16px);
+  align-items: start;
+  box-sizing: border-box;
+  padding: 12px;
+}
+.passportOverlay .passportHeader:has(.passportQrLink) { grid-template-rows: auto 12px; row-gap: 5px; }
+.passportOverlay .passportHeader > button { position: absolute; top: 10px; right: 10px; }
+.passportHeading {
+  grid-area: 1 / 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 96px;
+}
+.passportIdentity, .passportSummary { display: grid; gap: 3px; }
+.passportOverlay .passportIdentity > small {
+  padding-inline-end: 28px;
+  color: #4e4d47;
+  font: 700 10px/1.1 var(--future, sans-serif);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.passportOverlay .passportHeader h3 {
+  margin: 0;
+  padding-inline-end: 28px;
+  font: 700 clamp(17px, 4.2vw, 24px)/1.08 var(--future, sans-serif);
+  overflow-wrap: anywhere;
+}
+.passportReference { color: #302f2b; font: 600 11px/1.15 var(--telemetry, monospace); overflow-wrap: anywhere; }
+.passportProductSubtitle, .passportLocationSubtitle {
+  margin: 0;
+  color: #3f3e39;
+  font: 500 11px/1.25 var(--future, sans-serif);
+  overflow-wrap: anywhere;
+}
+.passportProductSubtitle { font-size: 13px; font-weight: 700; line-height: 1.15; }
+.passportQrSlot { grid-area: 1 / 1; position: relative; align-self: stretch; }
+.passportQrSlot:has(.passportQrLink) { grid-row-end: 3; }
+.passportQrLink, .passportQrPending { position: absolute; inset: 0; }
+.passportQrLink {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 5px;
+  color: #20201e;
+  text-align: center;
+  font: 650 10px/1.2 system-ui, sans-serif;
+}
+.passportQrImage { display: grid; place-items: center; min-height: 0; border-radius: 4px; background: #fff; container-type: size; }
+.passportQrImage svg {
+  display: block;
+  width: min(100%, 100cqh);
+  height: auto;
+  background: #fff;
+}
+.passportQrLink:focus-visible { outline: 2px solid #333; outline-offset: 2px; }
+.passportQrPending {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: 8px;
+  border: 1px dashed #77746c;
+  border-radius: 4px;
+  color: #3f3e39;
+  background: #d8d7d0;
+  text-align: center;
+  font: 600 11px/1.25 system-ui, sans-serif;
+}
 .passportOverlay .passportGrid {
   box-sizing: border-box;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: repeat(3, 58px);
-  gap: 7px;
-  min-height: 0;
-  padding: 0 10px;
+  grid-auto-rows: minmax(55px, auto);
+  gap: 8px;
+  padding: 0;
   overflow: visible;
   border: 0;
   background: transparent;
@@ -561,29 +623,68 @@
 .passportOverlay .passportGrid div {
   box-sizing: border-box;
   align-content: center;
-  gap: 7px;
+  gap: 4px;
   min-width: 0;
-  min-height: 58px;
-  padding: 10px 11px;
+  min-height: 0;
+  overflow: visible;
+  padding: 9px 11px;
   border: 1px solid rgba(17,17,17,.12);
   border-radius: 10px;
   background: #c9c8c0;
 }
-.passportOverlay .passportGrid small { color: #4e4d47; font-size: 8px; line-height: 1.15; letter-spacing: .06em; }
-.passportOverlay .passportGrid strong { color: #111; font-size: 15px; line-height: 1.18; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.passportOverlay .passportGrid small { color: #4e4d47; font-size: 9px; line-height: 1.15; letter-spacing: .06em; }
+.passportOverlay .passportGrid strong { color: #111; font-size: clamp(14px, 2.5vw, 16px); line-height: 1.18; white-space: normal; overflow-wrap: anywhere; word-break: normal; }
 .passportOverlay .passportGeo { gap: 5px; min-height: 72px; box-sizing: border-box; padding: 12px 13px; }
 .passportOverlay .passportGeo strong { font-size: 13px; line-height: 1.2; }
 .passportOverlay .passportGeo strong b { font-weight: 900; }
 .passportOverlay .passportGeo span { font-size: 9px; line-height: 1.2; }
-.passportOverlay .passportVertices { min-height: 72px; box-sizing: border-box; padding: 12px 13px; }
-.passportOverlay .passportVertices > div { max-height: 108px; overflow-y: auto; }
-.passportOverlay .passportVertices span { font-size: 9px; line-height: 1.25; }
+.passportOverlay .passportVertices {
+  display: block;
+  box-sizing: border-box;
+  max-block-size: calc(25px + 4.35em);
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  font: 10px/1.25 var(--telemetry, monospace);
+}
+.passportOverlay .passportVertices::-webkit-scrollbar { width: 7px; }
+.passportOverlay .passportVertices::-webkit-scrollbar-track { background: #c1c0b8; }
+.passportOverlay .passportVertices::-webkit-scrollbar-thumb {
+  border: 1px solid #c1c0b8;
+  border-radius: 5px;
+  background: #67665f;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .passportOverlay .passportVertices { scrollbar-width: thin; scrollbar-color: #67665f #c1c0b8; }
+}
+.passportOverlay .passportVertices > small {
+  position: sticky;
+  top: 0;
+  margin: 0;
+  padding: 8px 12px 3px;
+  background: inherit;
+  line-height: 12px;
+}
+.passportOverlay .passportVertices > div { grid-auto-rows: min-content; padding-inline: 12px; }
+.passportOverlay .passportVertices span { font: inherit; }
 .passportOverlay .passportDate { padding: 0 2px 2px; }
 
 @media (max-height: 680px) {
-  .passportOverlay .passportCard { grid-template-rows: auto auto auto auto auto; align-content: start; gap: 6px; padding: 10px; }
-  .passportOverlay .passportGrid { grid-template-rows: repeat(3, 54px); min-height: 0; gap: 6px; padding: 0 8px; }
-  .passportOverlay .passportGrid div { min-height: 52px; padding: 9px; }
+  .passportOverlay .passportCard { gap: 8px; padding: 14px 10px; }
+  .passportOverlay .passportGrid div { padding: 7px 9px; }
+}
+
+@media (max-width: 350px) {
+  .passportOverlay .passportIdentity > small { min-height: 24px; }
+  .passportOverlay .passportHeader h3 { padding-inline-end: 0; }
+}
+
+@media (max-height: 600px) {
+  .passportOverlay .passportCard { gap: 6px; padding: 11px 8px; }
+  .passportOverlay .passportHeader { column-gap: 7px; padding: 8px 9px; }
+  .passportOverlay .passportGrid { grid-auto-rows: minmax(51px, auto); gap: 5px; }
+  .passportOverlay .passportGeo { min-height: 0; gap: 3px; padding: 8px 10px; }
 }
 
 /* Two-sheet harvest form with a reachable, sticky action row. */

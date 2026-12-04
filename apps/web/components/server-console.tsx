@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import type { User } from "@supabase/supabase-js";
+import { QRCodeSVG } from "qrcode.react";
 import { createClient } from "@/lib/supabase/client";
 import { Brand } from "@/components/brand";
 import { ArrowRight, CheckIcon, CloseIcon } from "@/components/icons";
@@ -21,7 +22,18 @@ type ParcelRecord = {
   id: string;
   createdAt: string;
   points: Array<{ lat: number; lon: number }>;
-  location: { lat?: number; lon?: number; city?: string; region?: string; country?: string; label?: string; farmName?: string; departmentCode?: string; municipalityCode?: string } | null;
+  location: {
+    lat?: number;
+    lon?: number;
+    city?: string;
+    region?: string;
+    country?: string;
+    label?: string;
+    farmName?: string;
+    departmentCode?: string;
+    municipalityCode?: string;
+    onChainAnchor?: unknown;
+  } | null;
   locationCity: string;
   locationRegion: string;
   locationCountry: string;
@@ -57,6 +69,8 @@ const colombiaDepartments = [
 
 const colombiaBounds: [[number, number], [number, number]] = [[-82, -4.35], [-66.8, 13.65]];
 const colombiaFitOptions = { padding: 24, maxZoom: 6 };
+const municipalityMinZoom = 8;
+const visiblePassportVertices = 3;
 
 const emptyProfile: UserProfile = {
   fullName: "",
@@ -77,6 +91,20 @@ function productPrefix(value: string) {
   if (normalized.includes("cacao")) return "CA";
   if (normalized.includes("cafe") || normalized.includes("coffee")) return "CO";
   return normalized.replace(/[^a-z]/g, "").slice(0, 2).toUpperCase() || "NA";
+}
+
+function passportTransactionUrl(anchor: unknown) {
+  if (!anchor || typeof anchor !== "object" || !("chainId" in anchor) || !("txHash" in anchor)) return null;
+  if (typeof anchor.txHash !== "string" || !/^0x[\da-f]{64}$/i.test(anchor.txHash)) return null;
+
+  switch (anchor.chainId) {
+    case 8453:
+      return `https://basescan.org/tx/${anchor.txHash}`;
+    case 84532:
+      return `https://sepolia.basescan.org/tx/${anchor.txHash}`;
+    default:
+      return null;
+  }
 }
 
 const authorizedUsers: Record<string, string> = {
@@ -337,7 +365,12 @@ export function ServerConsole() {
               "server-departments": {
                 type: "geojson",
                 data: "/maps/colombia-departments.geojson",
-                attribution: '<a href="https://geoportal.dane.gov.co/mparcgis/rest/services/Divipola/Serv_DIVIPOLA_MGN_2025/FeatureServer/319">DANE · MGN 2025</a>',
+                attribution: '<a href="https://geoportal.dane.gov.co/mparcgis/rest/services/Divipola/Serv_DIVIPOLA_MGN_2025/FeatureServer">DANE · MGN 2025</a>',
+              },
+              "server-municipalities": {
+                type: "geojson",
+                data: { type: "FeatureCollection", features: [] },
+                maxzoom: 13,
               },
               "server-polygon": {
                 type: "geojson",
@@ -351,12 +384,24 @@ export function ServerConsole() {
             layers: [
               { id: "server-satellite", type: "raster", source: "server-satellite" },
               {
+                id: "server-municipality-boundary",
+                type: "line",
+                source: "server-municipalities",
+                minzoom: municipalityMinZoom,
+                filter: ["==", ["geometry-type"], "Polygon"],
+                paint: {
+                  "line-color": "#d5eee8",
+                  "line-width": 0.8,
+                  "line-opacity": ["interpolate", ["linear"], ["zoom"], 8, 0.12, 10, 0.28],
+                },
+              },
+              {
                 id: "server-department-outline",
                 type: "line",
                 source: "server-departments",
                 minzoom: 3,
                 filter: ["==", ["geometry-type"], "Polygon"],
-                paint: { "line-color": "#172222", "line-width": 3, "line-opacity": 0.72 },
+                paint: { "line-color": "#172222", "line-width": 2, "line-opacity": 0.28 },
               },
               {
                 id: "server-department-boundary",
@@ -364,14 +409,14 @@ export function ServerConsole() {
                 source: "server-departments",
                 minzoom: 3,
                 filter: ["==", ["geometry-type"], "Polygon"],
-                paint: { "line-color": "#d5eee8", "line-width": 1.25, "line-opacity": 0.85 },
+                paint: { "line-color": "#d5eee8", "line-width": 1.1, "line-opacity": 0.52 },
               },
               {
                 id: "server-department-name",
                 type: "symbol",
                 source: "server-departments",
                 minzoom: 3,
-                maxzoom: 13,
+                maxzoom: 10,
                 filter: ["==", ["geometry-type"], "Point"],
                 layout: {
                   "text-field": ["get", "name"],
@@ -387,6 +432,42 @@ export function ServerConsole() {
                   "text-color": "#f7fffc",
                   "text-halo-color": "#162322",
                   "text-halo-width": 1.5,
+                },
+              },
+              {
+                id: "server-municipal-seat",
+                type: "circle",
+                source: "server-municipalities",
+                minzoom: 9,
+                filter: ["==", ["get", "isSeat"], true],
+                paint: {
+                  "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 2.5, 13, 4],
+                  "circle-color": "#7cdaff",
+                  "circle-opacity": 0.92,
+                  "circle-stroke-color": "#162322",
+                  "circle-stroke-width": 0.8,
+                },
+              },
+              {
+                id: "server-municipality-name",
+                type: "symbol",
+                source: "server-municipalities",
+                minzoom: 9,
+                filter: ["==", ["geometry-type"], "Point"],
+                layout: {
+                  "text-field": ["get", "name"],
+                  "text-font": ["Open Sans Semibold"],
+                  "text-size": ["interpolate", ["linear"], ["zoom"], 9, 10, 13, 13],
+                  "text-max-width": 10,
+                  "text-anchor": "top",
+                  "text-offset": [0, 0.6],
+                  "text-padding": 4,
+                },
+                paint: {
+                  "text-color": "#edf8f4",
+                  "text-opacity": 0.88,
+                  "text-halo-color": "#162322",
+                  "text-halo-width": 1.15,
                 },
               },
               {
@@ -457,6 +538,14 @@ export function ServerConsole() {
           setMapCenter({ lat: center.lat, lon: center.lng });
           setMapReady(true);
           setMapError(false);
+          let municipalitiesRequested = false;
+          const loadMunicipalities = () => {
+            if (municipalitiesRequested || map.getZoom() < municipalityMinZoom) return;
+            municipalitiesRequested = true;
+            map.getSource("server-municipalities")?.setData?.("/maps/colombia-municipalities.geojson");
+          };
+          loadMunicipalities();
+          map.on("zoom", loadMunicipalities);
         });
         map.on("move", () => {
           if (cancelled) return;
@@ -779,7 +868,7 @@ export function ServerConsole() {
     const manualCountry = formData.get("locationCountry") === "CO" ? "Colombia" : "";
     const farmName = String(formData.get("farmName") || "").trim();
     if (!manualCity || !manualRegion || !manualCountry || !farmName) {
-      announce("Completa finca, país, departamento y municipio antes de guardar");
+      announce("Completa el nombre del lugar, el país, el departamento y el municipio antes de guardar");
       return;
     }
 
@@ -856,6 +945,14 @@ export function ServerConsole() {
 
   const latitude = mapCenter.lat;
   const longitude = mapCenter.lon;
+  const selectedPassportUrl = passportTransactionUrl(selectedRecord?.location?.onChainAnchor);
+  const selectedPassportLocation = selectedRecord && (
+    [selectedRecord.locationCity, selectedRecord.locationRegion, selectedRecord.locationCountry].filter(Boolean).join(", ")
+    || selectedRecord.locationLabel
+  );
+  const selectedPassportProduct = selectedRecord && (
+    [selectedRecord.crop.toLocaleUpperCase("es-CO"), selectedRecord.volume, selectedRecord.harvestYear].filter(Boolean).join(" · ")
+  );
   const surveyVertexCenter = points.length > 0 ? {
     lat: points.reduce((sum, point) => sum + point.lat, 0) / points.length,
     lon: points.reduce((sum, point) => sum + point.lon, 0) / points.length,
@@ -986,8 +1083,8 @@ export function ServerConsole() {
 
       {modal && <div className={styles.modalBackdrop} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setModal(null); }}>
         {modal === "survey" && <form className={`${styles.modal} ${styles.surveyModal}`} onSubmit={saveSurvey}>
-          <div className={styles.modalHeader}><div><small>POLYGON CLOSED / SHEET {surveyStep} OF 2</small><h2>{surveyStep === 1 ? <>Harvest <i>details.</i></> : <>Farm <i>location.</i></>}</h2></div><button type="button" onClick={() => setModal(null)} aria-label="Close"><CloseIcon /></button></div>
-          <p>{surveyStep === 1 ? "Completa los datos de producción y exportación." : "Indica dónde está la finca. La posición GPS viene del polígono que acabas de dibujar."}</p>
+          <div className={styles.modalHeader}><div><small>POLYGON CLOSED / SHEET {surveyStep} OF 2</small><h2>{surveyStep === 1 ? <>Harvest <i>details.</i></> : <>Ubicación <i>del lugar.</i></>}</h2></div><button type="button" onClick={() => setModal(null)} aria-label="Close"><CloseIcon /></button></div>
+          <p>{surveyStep === 1 ? "Completa los datos de producción y exportación." : "Indica el nombre y la ubicación del lugar. La posición GPS viene del polígono que acabas de dibujar."}</p>
           <div className={styles.surveyStep} hidden={surveyStep !== 1}>
             <label>Crop / product<input name="crop" required={surveyStep === 1} placeholder="Cacao" /></label>
             <div className={styles.formRow}><label>Harvest year<input name="harvestYear" required={surveyStep === 1} type="number" placeholder="2026" /></label><label>Volume<input name="volume" required={surveyStep === 1} placeholder="2.4 t" /></label></div>
@@ -996,7 +1093,7 @@ export function ServerConsole() {
             <div className={styles.modalActions}><button className={styles.cancelButton} type="button" onClick={() => setModal(null)}>SAVE LATER</button><button className={styles.saveButton} type="submit">ACCEPT / CONTINUE <ArrowRight /></button></div>
           </div>
           <div className={styles.surveyStep} hidden={surveyStep !== 2}>
-            <label>Farm / estate name<input name="farmName" required={surveyStep === 2} placeholder="Finca El Roble" /></label>
+            <label>Nombre del lugar<input name="farmName" required={surveyStep === 2} placeholder="El Roble" /></label>
             <div className={styles.locationPosition}><small>GPS / POLYGON POSITION</small><strong>{surveyPositionLabel}</strong></div>
             <label>Country<select name="locationCountry" defaultValue="CO" required={surveyStep === 2}><option value="CO">Colombia</option></select></label>
             <label>Department<select name="locationDepartmentCode" value={selectedDepartmentCode} required={surveyStep === 2} onChange={(event) => { setSelectedDepartmentCode(event.target.value); setSelectedMunicipalityCode(""); }}><option value="">Choose a department</option>{colombiaDepartments.map((department) => <option value={department.code} key={department.code}>{department.name}</option>)}</select></label>
@@ -1018,10 +1115,57 @@ export function ServerConsole() {
           </div>
           {historyTab === "history" && <div className={styles.historyList}>{records.length === 0 ? <div className={styles.historyEmpty}>Aún no hay polígonos guardados.<br /><span>Cierra un polígono para crear el primer registro.</span></div> : records.map((record) => <button className={styles.historyCard} type="button" key={record.id} onClick={() => setSelectedRecord(record)}><div><strong>{record.id}</strong><small>{record.crop || "PRODUCTO PENDIENTE"} · {record.points?.length || 0} VÉRTICES</small></div><b>{record.destination || "MERCADO PENDIENTE"}</b><time>{new Date(record.createdAt).toLocaleDateString("es-CO")}</time></button>)}</div>}
           {historyTab === "history" && selectedRecord && <div className={styles.passportOverlay}><div className={styles.passportCard}>
-            <div className={styles.passportHeader}><div><small>LOAD PASSPORT / EUDR</small><h3>{selectedRecord.id}</h3><p className={styles.passportLocationSubtitle}>{[[selectedRecord.farmName ? `FINCA ${selectedRecord.farmName.toLocaleUpperCase()}` : "", selectedRecord.crop ? selectedRecord.crop.toLocaleUpperCase() : ""].filter(Boolean).join(" | "), [selectedRecord.locationCity?.toLocaleUpperCase(), selectedRecord.locationRegion?.toLocaleUpperCase(), selectedRecord.locationCountry?.toLocaleUpperCase()].filter(Boolean).join(" · ")].filter(Boolean).join(" | ") || selectedRecord.locationLabel?.toLocaleUpperCase() || "UBICACIÓN POR RESOLVER"}</p></div><button type="button" aria-label="Close lot passport" onClick={() => setSelectedRecord(null)}><CloseIcon /></button></div>
+            <div className={styles.passportHeader}>
+              <div className={styles.passportQrSlot}>
+                {selectedPassportUrl ? (
+                  <a
+                    className={styles.passportQrLink}
+                    href={selectedPassportUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label="Abrir la transacción del pasaporte en blockchain"
+                  >
+                    <div className={styles.passportQrImage}>
+                      <QRCodeSVG value={selectedPassportUrl} level="M" marginSize={4} shapeRendering="crispEdges" />
+                    </div>
+                    <span>Ver transacción</span>
+                  </a>
+                ) : (
+                  <div className={styles.passportQrPending}>Evidencia pendiente</div>
+                )}
+              </div>
+              <div className={styles.passportHeading}>
+                <div className={styles.passportIdentity}>
+                  <small>Pasaporte digital · EUDR</small>
+                  <h3>{selectedRecord.farmName || selectedRecord.id}</h3>
+                  {selectedRecord.farmName && <span className={styles.passportReference}>{selectedRecord.id}</span>}
+                </div>
+                {(selectedPassportProduct || selectedPassportLocation) && (
+                  <div className={styles.passportSummary}>
+                    {selectedPassportProduct && <p className={styles.passportProductSubtitle}>{selectedPassportProduct}</p>}
+                    {selectedPassportLocation && <p className={styles.passportLocationSubtitle}>{selectedPassportLocation}</p>}
+                  </div>
+                )}
+              </div>
+              <button type="button" aria-label="Cerrar pasaporte digital" onClick={() => setSelectedRecord(null)}><CloseIcon /></button>
+            </div>
             <div className={styles.passportGrid}><div><small>PRODUCT</small><strong>{(selectedRecord.crop || "—").toLocaleUpperCase()}</strong></div><div><small>HARVEST YEAR</small><strong>{selectedRecord.harvestYear || "—"}</strong></div><div><small>VOLUME</small><strong>{selectedRecord.volume || "—"}</strong></div><div><small>TARGET MARKET</small><strong>{selectedRecord.destination || "—"}</strong></div><div><small>PRODUCER</small><strong>{selectedRecord.producer || "—"}</strong></div><div><small>VERTICES</small><strong>{selectedRecord.points?.length || 0}</strong></div></div>
             <div className={styles.passportGeo}><small>GEOGRAPHIC FIX</small><strong>{selectedRecord.location && typeof selectedRecord.location.lat === "number" && typeof selectedRecord.location.lon === "number" ? <><b>{Math.abs(selectedRecord.location.lat).toFixed(5)}° {selectedRecord.location.lat >= 0 ? "N" : "S"}</b> · <b>{Math.abs(selectedRecord.location.lon).toFixed(5)}° {selectedRecord.location.lon >= 0 ? "E" : "W"}</b></> : "GPS DATA PENDING"}</strong><span>{selectedRecord.accuracy ? `GPS ACCURACY ±${selectedRecord.accuracy}M` : "VERTEX CENTER CAPTURE"}</span></div>
-            <div className={styles.passportVertices}><small>POLYGON VECTOR / VERTICES</small><div>{(selectedRecord.points || []).map((point, index) => <span key={`${point.lat}-${point.lon}`}>{String(index + 1).padStart(2, "0")} · {point.lat.toFixed(5)}, {point.lon.toFixed(5)}</span>)}</div></div>
+            <div
+              className={styles.passportVertices}
+              aria-label="Vértices del polígono"
+              role="region"
+              tabIndex={selectedRecord.points.length > visiblePassportVertices ? 0 : undefined}
+            >
+              <small>POLYGON VECTOR / VERTICES</small>
+              <div>
+                {selectedRecord.points.map((point, index) => (
+                  <span key={`${index}-${point.lat}-${point.lon}`}>
+                    {String(index + 1).padStart(2, "0")} · {point.lat.toFixed(5)}, {point.lon.toFixed(5)}
+                  </span>
+                ))}
+              </div>
+            </div>
             <time className={styles.passportDate}>RECORDED {new Date(selectedRecord.createdAt).toLocaleString("es-CO")}</time>
           </div></div>}
           {historyTab === "inputs" && <div className={styles.historyPanel}><strong>{productTypes.length || 0}</strong><span>tipos de producto registrados</span>{productTypes.length > 0 ? <div className={styles.historyTags}>{productTypes.map((product) => <em key={product}>{product}</em>)}</div> : <p>Las entradas aparecerán cuando completes la encuesta de cosecha.</p>}</div>}
