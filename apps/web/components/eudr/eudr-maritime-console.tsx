@@ -91,31 +91,30 @@ export function EudrMaritimeConsole() {
 
   return (
     <main className={styles.page}>
-      <section className={styles.hero}>
-        <div className={styles.heroCopy}>
-          <div className={styles.kicker}><span /> EUDR · DEL ORIGEN AL PUERTO</div>
-          <h1>
-            <span className={styles.heroTitleLine}>Convertimos</span>
-            <span className={styles.heroTitleLine}>la información</span>
-            <span className={styles.heroTitleLine}>
-              <strong className={styles.heroAccent}>Geoespacial</strong> en
-            </span>
-            <em className={styles.heroTitleLine}>Trazabilidad</em>
-            <em className={styles.heroTitleLine}>Verificable</em>
-            <strong className={`${styles.heroTitleLine} ${styles.heroAccent}`}>para el EUDR</strong>
-          </h1>
-          <p className={styles.lede}>
-            Integramos georreferenciación satelital con evidencia territorial para demostrar el origen de productos libres de deforestación.
-          </p>
-        </div>
-      </section>
-
-      <section className={styles.viewerSection} aria-label="Mapa visor EUDR">
-        <div className={styles.heroViewer}>
-          <EudrCopernicusMap />
-          <div className={styles.viewerCaption}>
-            <span className={styles.modeBadge}>CENTROS REGIONALES COPERNICUS</span>
-            <span>Acceso y mirrors Copernicus.</span>
+      <section className={styles.hero} aria-label="EUDR y visor satelital">
+        <div className={styles.heroInner}>
+          <div className={styles.heroCopy}>
+            <div className={styles.kicker}><span /> EUDR · DEL ORIGEN AL PUERTO</div>
+            <h1>
+              <span className={styles.heroTitleLine}>Convertimos</span>
+              <span className={styles.heroTitleLine}>la información</span>
+              <span className={styles.heroTitleLine}>
+                <strong className={styles.heroAccent}>Geoespacial</strong> en
+              </span>
+              <em className={styles.heroTitleLine}>Trazabilidad</em>
+              <em className={styles.heroTitleLine}>Verificable</em>
+              <strong className={`${styles.heroTitleLine} ${styles.heroAccent}`}>para el EUDR</strong>
+            </h1>
+            <p className={styles.lede}>
+              Integramos georreferenciación satelital con evidencia territorial para demostrar el origen de productos libres de deforestación.
+            </p>
+          </div>
+          <div className={styles.heroViewer} aria-label="Mapa visor EUDR">
+            <EudrCopernicusMap />
+            <div className={styles.viewerCaption}>
+              <span className={styles.modeBadge}>CENTROS REGIONALES COPERNICUS</span>
+              <span>Acceso y mirrors Copernicus.</span>
+            </div>
           </div>
         </div>
       </section>
