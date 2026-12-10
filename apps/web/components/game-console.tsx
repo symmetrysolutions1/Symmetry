@@ -567,7 +567,7 @@ function createDepartmentReliefLayer() {
     target.push((lng + 180) / 360, mercatorY(lat), elevation, color[0], color[1], color[2]);
   }
 
-  async function rebuildMesh(revision: number) {
+  async function rebuildMesh(revision: number, meshResolution: number) {
     if (!map || !glContext || !vertexBuffer || !indexBuffer || !wallBuffer || !outlineBuffer || !featureGeometry) return;
     const polygons = featureGeometry.type === "Polygon" ? [featureGeometry.coordinates] : featureGeometry.coordinates;
     const positions = polygons.flat(2) as number[][];
@@ -602,17 +602,17 @@ function createDepartmentReliefLayer() {
     }
 
     const maskPixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-    const heightResolution = resolution / 2;
+    const heightResolution = meshResolution / 2;
     const heightSide = heightResolution + 1;
-    const insideCells = new Uint8Array(resolution * resolution);
+    const insideCells = new Uint8Array(meshResolution * meshResolution);
     const usedHeightSamples = new Uint8Array(heightSide * heightSide);
-    const cellElevations = new Float32Array(resolution * resolution);
-    for (let row = 0; row < resolution; row += 1) {
-      for (let column = 0; column < resolution; column += 1) {
-        const pixelX = Math.min(canvas.width - 1, Math.floor(((column + .5) / resolution) * canvas.width));
-        const pixelY = Math.min(canvas.height - 1, Math.floor(((row + .5) / resolution) * canvas.height));
+    const cellElevations = new Float32Array(meshResolution * meshResolution);
+    for (let row = 0; row < meshResolution; row += 1) {
+      for (let column = 0; column < meshResolution; column += 1) {
+        const pixelX = Math.min(canvas.width - 1, Math.floor(((column + .5) / meshResolution) * canvas.width));
+        const pixelY = Math.min(canvas.height - 1, Math.floor(((row + .5) / meshResolution) * canvas.height));
         const inside = maskPixels[(pixelY * canvas.width + pixelX) * 4] > 127;
-        const cellIndex = row * resolution + column;
+        const cellIndex = row * meshResolution + column;
         if (!inside) continue;
         insideCells[cellIndex] = 1;
         const heightRow = Math.floor(row / 2);
@@ -657,7 +657,7 @@ function createDepartmentReliefLayer() {
         const sampledElevation = Math.round(((northWest + northEast + southWest + southEast) / 4) / heightStepMeters) * heightStepMeters;
         for (let subRow = 0; subRow < 2; subRow += 1) {
           for (let subColumn = 0; subColumn < 2; subColumn += 1) {
-            const cellIndex = (row * 2 + subRow) * resolution + column * 2 + subColumn;
+            const cellIndex = (row * 2 + subRow) * meshResolution + column * 2 + subColumn;
             if (insideCells[cellIndex]) cellElevations[cellIndex] = sampledElevation;
           }
         }
@@ -683,14 +683,14 @@ function createDepartmentReliefLayer() {
       makeVertex(walls, end[0], end[1], high + liftMeters, color);
       makeVertex(walls, start[0], start[1], high + liftMeters, color);
     };
-    for (let row = 0; row < resolution; row += 1) {
-      const northLatitude = north - (row / resolution) * (north - south);
-      const southLatitude = north - ((row + 1) / resolution) * (north - south);
-      for (let column = 0; column < resolution; column += 1) {
-        const cellIndex = row * resolution + column;
+    for (let row = 0; row < meshResolution; row += 1) {
+      const northLatitude = north - (row / meshResolution) * (north - south);
+      const southLatitude = north - ((row + 1) / meshResolution) * (north - south);
+      for (let column = 0; column < meshResolution; column += 1) {
+        const cellIndex = row * meshResolution + column;
         if (!insideCells[cellIndex]) continue;
-        const westLongitude = west + (column / resolution) * (east - west);
-        const eastLongitude = west + ((column + 1) / resolution) * (east - west);
+        const westLongitude = west + (column / meshResolution) * (east - west);
+        const eastLongitude = west + ((column + 1) / meshResolution) * (east - west);
         const centerLongitude = (westLongitude + eastLongitude) / 2;
         const centerLatitude = (northLatitude + southLatitude) / 2;
         const elevation = cellElevations[cellIndex];
@@ -702,11 +702,11 @@ function createDepartmentReliefLayer() {
         makeVertex(vertices, eastLongitude, southLatitude, elevation + liftMeters, color);
         indices.push(firstVertex, firstVertex + 2, firstVertex + 1, firstVertex + 1, firstVertex + 2, firstVertex + 3);
 
-        const rightIndex = column < resolution - 1 ? cellIndex + 1 : -1;
+        const rightIndex = column < meshResolution - 1 ? cellIndex + 1 : -1;
         if (rightIndex >= 0 && insideCells[rightIndex] && cellElevations[rightIndex] !== elevation) {
           addStepWall([eastLongitude, northLatitude], [eastLongitude, southLatitude], Math.min(elevation, cellElevations[rightIndex]), Math.max(elevation, cellElevations[rightIndex]));
         }
-        const lowerIndex = row < resolution - 1 ? cellIndex + resolution : -1;
+        const lowerIndex = row < meshResolution - 1 ? cellIndex + meshResolution : -1;
         if (lowerIndex >= 0 && insideCells[lowerIndex] && cellElevations[lowerIndex] !== elevation) {
           addStepWall([westLongitude, southLatitude], [eastLongitude, southLatitude], Math.min(elevation, cellElevations[lowerIndex]), Math.max(elevation, cellElevations[lowerIndex]));
         }
@@ -760,6 +760,11 @@ function createDepartmentReliefLayer() {
     outlineVertexCount = outline.length / 6;
     needsBuild = false;
     map.triggerRepaint();
+    if (meshResolution < resolution) {
+      void rebuildMesh(revision, resolution).catch((error: unknown) => {
+        if (revision === buildRevision) console.error("No se pudo refinar la malla 8-bit", error);
+      });
+    }
   }
 
   function refresh() {
@@ -778,7 +783,7 @@ function createDepartmentReliefLayer() {
     }
     needsBuild = false;
     const revision = buildRevision;
-    void rebuildMesh(revision).catch((error: unknown) => {
+    void rebuildMesh(revision, 112).catch((error: unknown) => {
       if (revision === buildRevision) {
         needsBuild = true;
         console.error("No se pudo preparar la malla de relieve", error);
