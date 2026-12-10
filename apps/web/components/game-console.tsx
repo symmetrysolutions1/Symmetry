@@ -783,7 +783,7 @@ function createDepartmentReliefLayer() {
     }
     needsBuild = false;
     const revision = buildRevision;
-    void rebuildMesh(revision, 112).catch((error: unknown) => {
+    void rebuildMesh(revision, 56).catch((error: unknown) => {
       if (revision === buildRevision) {
         needsBuild = true;
         console.error("No se pudo preparar la malla de relieve", error);
