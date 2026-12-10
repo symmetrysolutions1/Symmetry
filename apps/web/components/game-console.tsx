@@ -1249,7 +1249,6 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   const latestDraftPoints = useRef(draftPoints);
   const latestFarmTool = useRef<FarmTool>(activeFarmTool);
   const latestCrops = useRef(cropPoints);
-  latestFarmTool.current = activeFarmTool;
   const currentSatellite = satellites.find((satellite) => satellite.id === selected) ?? satellites[0];
   const currentStep = steps[stepIndex];
   const mission = currentStep.id === "arrive"
@@ -1357,8 +1356,9 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
     latestDestination.current = destination;
     latestDrawMode.current = drawMode;
     latestDraftPoints.current = draftPoints;
+    latestFarmTool.current = activeFarmTool;
     latestCrops.current = cropPoints;
-  }, [lots, destination, drawMode, draftPoints, cropPoints]);
+  }, [lots, destination, drawMode, draftPoints, activeFarmTool, cropPoints]);
 
   useEffect(() => {
     if (screen !== "farm" || !mapElement.current || mapRef.current) return;
