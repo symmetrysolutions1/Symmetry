@@ -454,6 +454,31 @@ function mercatorY(latitude: number) {
   return (1 - Math.asinh(Math.tan(radians)) / Math.PI) / 2;
 }
 
+type ReliefBufferBuilder<T extends Float32Array | Uint32Array> = {
+  readonly length: number;
+  push(...values: number[]): void;
+  toArray(): T;
+};
+
+function createReliefBufferBuilder<T extends Float32Array | Uint32Array>(create: (size: number) => T): ReliefBufferBuilder<T> {
+  let values = create(4096);
+  let length = 0;
+  return {
+    get length() { return length; },
+    push(...next) {
+      if (length + next.length > values.length) {
+        const capacity = Math.max(values.length * 2, length + next.length);
+        const resized = create(capacity);
+        resized.set(values.subarray(0, length));
+        values = resized;
+      }
+      values.set(next, length);
+      length += next.length;
+    },
+    toArray() { return values.subarray(0, length) as T; },
+  };
+}
+
 function createDepartmentReliefLayer() {
   // Doubles the grid on each side so every existing tile becomes four smaller 8-bit tiles.
   const resolution = 448;
@@ -466,13 +491,12 @@ function createDepartmentReliefLayer() {
   let indexBuffer: WebGLBuffer | null = null;
   let wallBuffer: WebGLBuffer | null = null;
   let outlineBuffer: WebGLBuffer | null = null;
-  let maskTexture: WebGLTexture | null = null;
-  let maskEnabled = false;
   let vertexCount = 0;
   let indexCount = 0;
   let wallVertexCount = 0;
   let outlineVertexCount = 0;
   let needsBuild = false;
+  let buildRevision = 0;
   const programs = new Map<string, WebGLProgram>();
   const snowCaps = [
     { longitude: -76.05, latitude: 2.9167, radiusKm: 1.1, minimumElevation: 4_900 }, // Nevado del Huila
@@ -518,8 +542,8 @@ function createDepartmentReliefLayer() {
   function getProgram(gl: WebGL2RenderingContext, shaderData: ReliefRenderArgs["shaderData"]) {
     const cached = programs.get(shaderData.variantName);
     if (cached) return cached;
-    const vertex = compileShader(gl, gl.VERTEX_SHADER, `#version 300 es\n${shaderData.vertexShaderPrelude}\n${shaderData.define}\nin vec3 a_position; in vec3 a_color; in vec2 a_uv; out vec3 v_color; out vec2 v_uv; void main(){ gl_Position = projectTileFor3D(a_position.xy, a_position.z); v_color = a_color; v_uv = a_uv; }`);
-    const fragment = compileShader(gl, gl.FRAGMENT_SHADER, `#version 300 es\nprecision highp float; uniform sampler2D u_mask; uniform int u_mask_enabled; in vec3 v_color; in vec2 v_uv; out vec4 fragColor; void main(){ if(u_mask_enabled == 1 && texture(u_mask, v_uv).r < 0.42) discard; fragColor = vec4(v_color, 1.0); }`);
+    const vertex = compileShader(gl, gl.VERTEX_SHADER, `#version 300 es\n${shaderData.vertexShaderPrelude}\n${shaderData.define}\nin vec3 a_position; in vec3 a_color; out vec3 v_color; void main(){ gl_Position = projectTileFor3D(a_position.xy, a_position.z); v_color = a_color; }`);
+    const fragment = compileShader(gl, gl.FRAGMENT_SHADER, `#version 300 es\nprecision highp float; in vec3 v_color; out vec4 fragColor; void main(){ fragColor = vec4(v_color, 1.0); }`);
     const program = gl.createProgram();
     if (!program) throw new Error("No se pudo enlazar el shader del relieve");
     gl.attachShader(program, vertex);
@@ -536,12 +560,12 @@ function createDepartmentReliefLayer() {
     return program;
   }
 
-  function makeVertex(target: number[], lng: number, lat: number, elevation: number, color: [number, number, number], u = 0, v = 0) {
-    target.push((lng + 180) / 360, mercatorY(lat), elevation, color[0], color[1], color[2], u, v);
+  function makeVertex(target: Pick<ReliefBufferBuilder<Float32Array>, "push">, lng: number, lat: number, elevation: number, color: [number, number, number]) {
+    target.push((lng + 180) / 360, mercatorY(lat), elevation, color[0], color[1], color[2]);
   }
 
-  function rebuildMesh() {
-    if (!map || !glContext || !vertexBuffer || !indexBuffer || !wallBuffer || !outlineBuffer || !maskTexture || !featureGeometry) return;
+  async function rebuildMesh(revision: number) {
+    if (!map || !glContext || !vertexBuffer || !indexBuffer || !wallBuffer || !outlineBuffer || !featureGeometry) return;
     const polygons = featureGeometry.type === "Polygon" ? [featureGeometry.coordinates] : featureGeometry.coordinates;
     const positions = polygons.flat(2) as number[][];
     if (!positions.length) return;
@@ -554,8 +578,8 @@ function createDepartmentReliefLayer() {
     if (east - west < .001 || north - south < .001) return;
 
     const canvas = document.createElement("canvas");
-    canvas.width = 2048;
-    canvas.height = 2048;
+    canvas.width = 1024;
+    canvas.height = 1024;
     const context = canvas.getContext("2d");
     if (!context) return;
     context.clearRect(0, 0, canvas.width, canvas.height);
@@ -574,23 +598,10 @@ function createDepartmentReliefLayer() {
       context.fill("evenodd");
     }
 
-    const side = resolution + 1;
-    const heights = new Float32Array(side * side);
-    let minimum = Number.POSITIVE_INFINITY;
-    let maximum = Number.NEGATIVE_INFINITY;
-    for (let row = 0; row <= resolution; row += 1) {
-      const latitude = north - (row / resolution) * (north - south);
-      for (let column = 0; column <= resolution; column += 1) {
-        const longitude = west + (column / resolution) * (east - west);
-        const height = map.queryTerrainElevation([longitude, latitude]) ?? 0;
-        heights[row * side + column] = height;
-        minimum = Math.min(minimum, height);
-        maximum = Math.max(maximum, height);
-      }
-    }
-
     const maskPixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const side = resolution + 1;
     const insideCells = new Uint8Array(resolution * resolution);
+    const usedHeightSamples = new Uint8Array(side * side);
     const cellElevations = new Float32Array(resolution * resolution);
     for (let row = 0; row < resolution; row += 1) {
       for (let column = 0; column < resolution; column += 1) {
@@ -600,6 +611,41 @@ function createDepartmentReliefLayer() {
         const cellIndex = row * resolution + column;
         if (!inside) continue;
         insideCells[cellIndex] = 1;
+        usedHeightSamples[row * side + column] = 1;
+        usedHeightSamples[row * side + column + 1] = 1;
+        usedHeightSamples[(row + 1) * side + column] = 1;
+        usedHeightSamples[(row + 1) * side + column + 1] = 1;
+      }
+      if (row % 16 === 15) {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        if (revision !== buildRevision) return;
+      }
+    }
+
+    const heights = new Float32Array(side * side);
+    let minimum = Number.POSITIVE_INFINITY;
+    let maximum = Number.NEGATIVE_INFINITY;
+    for (let row = 0; row <= resolution; row += 1) {
+      const latitude = north - (row / resolution) * (north - south);
+      for (let column = 0; column <= resolution; column += 1) {
+        const sampleIndex = row * side + column;
+        if (!usedHeightSamples[sampleIndex]) continue;
+        const longitude = west + (column / resolution) * (east - west);
+        const height = map.queryTerrainElevation([longitude, latitude]) ?? 0;
+        heights[sampleIndex] = height;
+        minimum = Math.min(minimum, height);
+        maximum = Math.max(maximum, height);
+      }
+      if (row % 16 === 15) {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        if (revision !== buildRevision) return;
+      }
+    }
+
+    for (let row = 0; row < resolution; row += 1) {
+      for (let column = 0; column < resolution; column += 1) {
+        const cellIndex = row * resolution + column;
+        if (!insideCells[cellIndex]) continue;
         const northWest = heights[row * side + column];
         const northEast = heights[row * side + column + 1];
         const southWest = heights[(row + 1) * side + column];
@@ -607,26 +653,26 @@ function createDepartmentReliefLayer() {
         const sampledElevation = (northWest + northEast + southWest + southEast) / 4;
         cellElevations[cellIndex] = Math.round(sampledElevation / heightStepMeters) * heightStepMeters;
       }
+      if (row % 16 === 15) {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        if (revision !== buildRevision) return;
+      }
     }
 
-    const vertices: number[] = [];
-    const indices: number[] = [];
-    const walls: number[] = [];
-    const outline: number[] = [];
+    const vertices = createReliefBufferBuilder((size) => new Float32Array(size));
+    const indices = createReliefBufferBuilder((size) => new Uint32Array(size));
+    const walls = createReliefBufferBuilder((size) => new Float32Array(size));
+    const outline = createReliefBufferBuilder((size) => new Float32Array(size));
     const wallColor: [number, number, number] = [.06, .13, .09];
     const outlineColor: [number, number, number] = [.3, .84, .98];
     const addStepWall = (start: [number, number], end: [number, number], low: number, high: number) => {
       const color: [number, number, number] = [.09, .17, .11];
-      const u0 = (start[0] - west) / (east - west);
-      const v0 = 1 - (north - start[1]) / (north - south);
-      const u1 = (end[0] - west) / (east - west);
-      const v1 = 1 - (north - end[1]) / (north - south);
-      makeVertex(walls, start[0], start[1], low + liftMeters, color, u0, v0);
-      makeVertex(walls, end[0], end[1], low + liftMeters, color, u1, v1);
-      makeVertex(walls, end[0], end[1], high + liftMeters, color, u1, v1);
-      makeVertex(walls, start[0], start[1], low + liftMeters, color, u0, v0);
-      makeVertex(walls, end[0], end[1], high + liftMeters, color, u1, v1);
-      makeVertex(walls, start[0], start[1], high + liftMeters, color, u0, v0);
+      makeVertex(walls, start[0], start[1], low + liftMeters, color);
+      makeVertex(walls, end[0], end[1], low + liftMeters, color);
+      makeVertex(walls, end[0], end[1], high + liftMeters, color);
+      makeVertex(walls, start[0], start[1], low + liftMeters, color);
+      makeVertex(walls, end[0], end[1], high + liftMeters, color);
+      makeVertex(walls, start[0], start[1], high + liftMeters, color);
     };
     for (let row = 0; row < resolution; row += 1) {
       const northLatitude = north - (row / resolution) * (north - south);
@@ -640,11 +686,11 @@ function createDepartmentReliefLayer() {
         const centerLatitude = (northLatitude + southLatitude) / 2;
         const elevation = cellElevations[cellIndex];
         const color = colorForElevation(elevation, minimum, maximum, centerLongitude, centerLatitude);
-        const firstVertex = vertices.length / 8;
-        makeVertex(vertices, westLongitude, northLatitude, elevation + liftMeters, color, column / resolution, 1 - row / resolution);
-        makeVertex(vertices, eastLongitude, northLatitude, elevation + liftMeters, color, (column + 1) / resolution, 1 - row / resolution);
-        makeVertex(vertices, westLongitude, southLatitude, elevation + liftMeters, color, column / resolution, 1 - (row + 1) / resolution);
-        makeVertex(vertices, eastLongitude, southLatitude, elevation + liftMeters, color, (column + 1) / resolution, 1 - (row + 1) / resolution);
+        const firstVertex = vertices.length / 6;
+        makeVertex(vertices, westLongitude, northLatitude, elevation + liftMeters, color);
+        makeVertex(vertices, eastLongitude, northLatitude, elevation + liftMeters, color);
+        makeVertex(vertices, westLongitude, southLatitude, elevation + liftMeters, color);
+        makeVertex(vertices, eastLongitude, southLatitude, elevation + liftMeters, color);
         indices.push(firstVertex, firstVertex + 2, firstVertex + 1, firstVertex + 1, firstVertex + 2, firstVertex + 3);
 
         const rightIndex = column < resolution - 1 ? cellIndex + 1 : -1;
@@ -655,6 +701,10 @@ function createDepartmentReliefLayer() {
         if (lowerIndex >= 0 && insideCells[lowerIndex] && cellElevations[lowerIndex] !== elevation) {
           addStepWall([westLongitude, southLatitude], [eastLongitude, southLatitude], Math.min(elevation, cellElevations[lowerIndex]), Math.max(elevation, cellElevations[lowerIndex]));
         }
+      }
+      if (row % 16 === 15) {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        if (revision !== buildRevision) return;
       }
     }
 
@@ -672,12 +722,8 @@ function createDepartmentReliefLayer() {
             const b: [number, number] = [start[0] + (end[0] - start[0]) * t1, start[1] + (end[1] - start[1]) * t1];
             const groundA = map.queryTerrainElevation(a) ?? 0;
             const groundB = map.queryTerrainElevation(b) ?? 0;
-            const u0 = (a[0] - west) / (east - west);
-            const v0 = 1 - (north - a[1]) / (north - south);
-            const u1 = (b[0] - west) / (east - west);
-            const v1 = 1 - (north - b[1]) / (north - south);
-            makeVertex(outline, a[0], a[1], groundA + liftMeters + 180, outlineColor, u0, v0);
-            makeVertex(outline, b[0], b[1], groundB + liftMeters + 180, outlineColor, u1, v1);
+            makeVertex(outline, a[0], a[1], groundA + liftMeters + 180, outlineColor);
+            makeVertex(outline, b[0], b[1], groundB + liftMeters + 180, outlineColor);
             makeVertex(walls, a[0], a[1], groundA, wallColor);
             makeVertex(walls, b[0], b[1], groundB, wallColor);
             makeVertex(walls, b[0], b[1], groundB + liftMeters, wallColor);
@@ -689,25 +735,20 @@ function createDepartmentReliefLayer() {
       }
     }
 
+    if (revision !== buildRevision) return;
     const gl = glContext;
     gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, vertices.toArray(), gl.DYNAMIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(indices), gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices.toArray(), gl.DYNAMIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, wallBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(walls), gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, walls.toArray(), gl.DYNAMIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, outlineBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(outline), gl.DYNAMIC_DRAW);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, maskTexture);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-    vertexCount = vertices.length / 8;
+    gl.bufferData(gl.ARRAY_BUFFER, outline.toArray(), gl.DYNAMIC_DRAW);
+    vertexCount = vertices.length / 6;
     indexCount = indices.length;
-    wallVertexCount = walls.length / 8;
-    outlineVertexCount = outline.length / 8;
-    maskEnabled = true;
+    wallVertexCount = walls.length / 6;
+    outlineVertexCount = outline.length / 6;
     needsBuild = false;
     map.triggerRepaint();
   }
@@ -723,30 +764,22 @@ function createDepartmentReliefLayer() {
       indexBuffer = gl.createBuffer();
       wallBuffer = gl.createBuffer();
       outlineBuffer = gl.createBuffer();
-      maskTexture = gl.createTexture();
-      if (maskTexture) {
-        gl.bindTexture(gl.TEXTURE_2D, maskTexture);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      }
     },
     onRemove(_map: MapLibreMap, gl: WebGL2RenderingContext) {
+      buildRevision += 1;
       if (vertexBuffer) gl.deleteBuffer(vertexBuffer);
       if (indexBuffer) gl.deleteBuffer(indexBuffer);
       if (wallBuffer) gl.deleteBuffer(wallBuffer);
       if (outlineBuffer) gl.deleteBuffer(outlineBuffer);
-      if (maskTexture) gl.deleteTexture(maskTexture);
       for (const program of programs.values()) gl.deleteProgram(program);
       programs.clear();
       map = null;
       glContext = null;
     },
     setFeature(geometry: unknown | null) {
+      buildRevision += 1;
       featureGeometry = geometry as DepartmentPolygonGeometry | null;
       needsBuild = Boolean(featureGeometry);
-      maskEnabled = false;
       vertexCount = 0;
       indexCount = 0;
       wallVertexCount = 0;
@@ -754,10 +787,16 @@ function createDepartmentReliefLayer() {
       map?.triggerRepaint();
     },
     refresh() {
-      if (needsBuild && featureGeometry) rebuildMesh();
+      if (needsBuild && featureGeometry) {
+        needsBuild = false;
+        const revision = buildRevision;
+        void rebuildMesh(revision).catch((error: unknown) => {
+          if (revision === buildRevision) console.error("No se pudo preparar la malla de relieve", error);
+        });
+      }
     },
     render(gl: WebGL2RenderingContext, args: ReliefRenderArgs) {
-      if (!vertexCount || !indexCount || !wallVertexCount || !outlineVertexCount || !maskTexture) return;
+      if (!vertexCount || !indexCount || !wallVertexCount || !outlineVertexCount) return;
       let program: WebGLProgram;
       try {
         program = getProgram(gl, args.shaderData);
@@ -775,9 +814,6 @@ function createDepartmentReliefLayer() {
       gl.uniform2f(gl.getUniformLocation(program, "u_projection_tile_origin_position"), ...projection.tileOriginPosition as [number, number]);
       gl.uniform1f(gl.getUniformLocation(program, "u_projection_transition"), projection.projectionTransition);
       gl.uniform1i(gl.getUniformLocation(program, "u_projection_clip_antimeridian"), projection.clipAntimeridian ? 1 : 0);
-      gl.uniform1i(gl.getUniformLocation(program, "u_mask"), 0);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, maskTexture);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
       gl.depthMask(true);
@@ -786,29 +822,21 @@ function createDepartmentReliefLayer() {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       const position = gl.getAttribLocation(program, "a_position");
       const color = gl.getAttribLocation(program, "a_color");
-      const uv = gl.getAttribLocation(program, "a_uv");
-      const stride = 8 * Float32Array.BYTES_PER_ELEMENT;
+      const stride = 6 * Float32Array.BYTES_PER_ELEMENT;
       gl.bindBuffer(gl.ARRAY_BUFFER, wallBuffer);
       gl.enableVertexAttribArray(position);
       gl.vertexAttribPointer(position, 3, gl.FLOAT, false, stride, 0);
       gl.enableVertexAttribArray(color);
       gl.vertexAttribPointer(color, 3, gl.FLOAT, false, stride, 3 * Float32Array.BYTES_PER_ELEMENT);
-      gl.enableVertexAttribArray(uv);
-      gl.vertexAttribPointer(uv, 2, gl.FLOAT, false, stride, 6 * Float32Array.BYTES_PER_ELEMENT);
-      gl.uniform1i(gl.getUniformLocation(program, "u_mask_enabled"), 0);
       gl.drawArrays(gl.TRIANGLES, 0, wallVertexCount);
       gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
       gl.vertexAttribPointer(position, 3, gl.FLOAT, false, stride, 0);
       gl.vertexAttribPointer(color, 3, gl.FLOAT, false, stride, 3 * Float32Array.BYTES_PER_ELEMENT);
-      gl.vertexAttribPointer(uv, 2, gl.FLOAT, false, stride, 6 * Float32Array.BYTES_PER_ELEMENT);
-      gl.uniform1i(gl.getUniformLocation(program, "u_mask_enabled"), maskEnabled ? 1 : 0);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
       gl.drawElements(gl.TRIANGLES, indexCount, gl.UNSIGNED_INT, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, outlineBuffer);
       gl.vertexAttribPointer(position, 3, gl.FLOAT, false, stride, 0);
       gl.vertexAttribPointer(color, 3, gl.FLOAT, false, stride, 3 * Float32Array.BYTES_PER_ELEMENT);
-      gl.vertexAttribPointer(uv, 2, gl.FLOAT, false, stride, 6 * Float32Array.BYTES_PER_ELEMENT);
-      gl.uniform1i(gl.getUniformLocation(program, "u_mask_enabled"), 0);
       gl.lineWidth(2);
       gl.drawArrays(gl.LINES, 0, outlineVertexCount);
       gl.lineWidth(1);
@@ -1709,3 +1737,4 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
     </main>
   );
 }
+
