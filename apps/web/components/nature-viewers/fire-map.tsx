@@ -48,7 +48,7 @@ export type MapLibreMap = {
   getSource(id: string): { setTiles?: (tiles: string[]) => void; setData?: (data: unknown) => void } | undefined;
   setLayoutProperty(id: string, property: string, value: unknown): void;
   isStyleLoaded(): boolean;
-  flyTo(options: { center: [number, number]; zoom: number; duration: number }): void;
+  flyTo(options: { center: [number, number]; zoom: number; duration: number; pitch?: number; bearing?: number }): void;
   fitBounds(bounds: [[number, number], [number, number]], options: { padding: number; maxZoom: number; duration: number }): void;
   remove(): void;
 };
