@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CALI_AOI } from "@/lib/nature-layers";
-import * as maplibregl from "maplibre-gl";
+import * as maplibreModule from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
 
 type Props = { active: boolean };
 
@@ -31,6 +32,10 @@ type MapLibrePopupOptions = {
 };
 export type MapLibreMap = {
   addControl(control: unknown, position?: string): void;
+  resize(): void;
+  getCenter(): { lat: number; lng: number };
+  zoomIn(options?: { duration?: number }): void;
+  zoomOut(options?: { duration?: number }): void;
   addSource(id: string, source: unknown): void;
   addLayer(layer: unknown, beforeId?: string): void;
   on(event: "click", listener: (event: MapLibreClickEvent) => void): void;
@@ -38,15 +43,12 @@ export type MapLibreMap = {
   once(event: string, listener: () => void): void;
   project(coordinates: [number, number]): MapLibrePoint;
   getZoom(): number;
-  getCenter(): { lng: number; lat: number };
-  zoomIn(options?: { duration?: number }): void;
-  zoomOut(options?: { duration?: number }): void;
   getContainer(): HTMLElement;
   getLayer(id: string): unknown;
   getSource(id: string): { setTiles?: (tiles: string[]) => void; setData?: (data: unknown) => void } | undefined;
   setLayoutProperty(id: string, property: string, value: unknown): void;
   isStyleLoaded(): boolean;
-  flyTo(options: { center: [number, number]; zoom: number; duration: number }): void;
+  flyTo(options: { center: [number, number]; zoom: number; duration: number; pitch?: number; bearing?: number }): void;
   fitBounds(bounds: [[number, number], [number, number]], options: { padding: number; maxZoom: number; duration: number }): void;
   remove(): void;
 };
@@ -63,7 +65,6 @@ type MapLibreMarker = {
 };
 export type MapLibreNamespace = {
   Map: new (options: Record<string, unknown>) => MapLibreMap;
-  setWorkerUrl(url: string): void;
   NavigationControl: new (options: { showCompass: boolean }) => unknown;
   AttributionControl: new (options: { compact: boolean }) => unknown;
   Popup: new (options: MapLibrePopupOptions) => MapLibrePopup;
@@ -78,8 +79,7 @@ declare global {
 
 export function loadMapLibre(): Promise<MapLibreNamespace> {
   if (typeof window === "undefined") return Promise.reject(new Error("ssr"));
-  maplibregl.setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString());
-  return Promise.resolve(maplibregl as unknown as MapLibreNamespace);
+  return Promise.resolve((maplibreModule as unknown as { default?: MapLibreNamespace }).default ?? maplibreModule as unknown as MapLibreNamespace);
 }
 
 const HOTSPOT_VISUALS = [
