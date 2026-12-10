@@ -1,0 +1,21 @@
+.readout {
+  position: absolute;
+  z-index: 95;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
+  left: 10px;
+  padding: 7px 5px;
+  border-left: 1px solid rgba(121, 217, 239, .55);
+  background: rgba(4, 10, 14, .72);
+  color: #79d9ef;
+  font: 600 8px/1.2 "IBM Plex Mono", "Cascadia Code", Consolas, monospace;
+  letter-spacing: .1em;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  text-shadow: 0 1px 4px #000;
+  pointer-events: none;
+}
+
+@media (max-width: 620px) {
+  .readout { bottom: calc(env(safe-area-inset-bottom, 0px) + 90px); left: 8px; font-size: 7px; }
+}
+

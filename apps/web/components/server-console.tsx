@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Brand } from "@/components/brand";
 import { ArrowRight, CheckIcon, CloseIcon } from "@/components/icons";
 import { loadMapLibre, type MapLibreMap } from "@/components/nature-viewers/fire-map";
+import { ViewerAltitudeReadout } from "@/components/nature-viewers/viewer-altitude";
 import styles from "./server-console.module.css";
 
 type Modal = "survey" | "history" | null;
@@ -143,6 +144,7 @@ export function ServerConsole() {
   const [mapError, setMapError] = useState(false);
   const mapElementRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const [altitudeMap, setAltitudeMap] = useState<MapLibreMap | null>(null);
   const layersStripRef = useRef<HTMLDivElement>(null);
   const layerDragRef = useRef({ active: false, startX: 0, scrollLeft: 0, moved: false });
   const supabase = useMemo(() => createClient(), []);
@@ -553,6 +555,7 @@ export function ServerConsole() {
           setMapCenter({ lat: center.lat, lon: center.lng });
         });
         mapRef.current = map;
+        setAltitudeMap(map);
         loadTimer = window.setTimeout(() => {
           if (!cancelled && !loaded) setMapError(true);
         }, 12000);
@@ -1017,6 +1020,7 @@ export function ServerConsole() {
         <main className={styles.mapViewport}>
           <div className={`${styles.mapCanvas} ${scanStatus === "capturing" ? styles.scanningMap : ""}`}>
             <div ref={mapElementRef} className={styles.satelliteMap} role="application" aria-label="Mapa satelital global de Symmetry" />
+            {mapReady && <ViewerAltitudeReadout map={altitudeMap} />}
             {mapError && <div className={styles.mapLoadNotice}>MAP ENGINE OFFLINE / CHECK SATELLITE LINK</div>}
             {scanStatus === "capturing" && <div className={styles.scanGridOverlay} aria-hidden="true" />}
             <div className={styles.satelliteBadge}>{mapError ? "SATELLITE LINK / OFFLINE" : mapReady ? "ESRI WORLD IMAGERY / ONLINE" : "SATELLITE LINK / CONNECTING"}</div>
@@ -1175,5 +1179,6 @@ export function ServerConsole() {
     </div>
   );
 }
+
 
 
