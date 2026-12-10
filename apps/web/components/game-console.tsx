@@ -437,8 +437,8 @@ type DepartmentReliefMap = MapLibreMap & {
 type ReliefRenderArgs = {
   shaderData: { variantName: string; vertexShaderPrelude: string; define: string };
   defaultProjectionData: {
-    mainMatrix: Float32Array;
-    fallbackMatrix: Float32Array;
+    mainMatrix: ArrayLike<number>;
+    fallbackMatrix: ArrayLike<number>;
     tileMercatorCoords: number[];
     clippingPlane: number[];
     projectionTransition: number;
@@ -496,6 +496,10 @@ function createDepartmentReliefLayer() {
   let buildRevision = 0;
   let buildRetryTimer: ReturnType<typeof setTimeout> | null = null;
   let buildRetryCount = 0;
+  let terrainSample: [number, number] | null = null;
+  const projectionMatrices = new Float32Array(32);
+  const fallbackMatrixScratch = projectionMatrices.subarray(0, 16);
+  const mainMatrixScratch = projectionMatrices.subarray(16, 32);
   const programs = new Map<string, WebGLProgram>();
   const snowCaps = [
     { longitude: -76.05, latitude: 2.9167, radiusKm: 1.1, minimumElevation: 4_900 }, // Nevado del Huila
@@ -598,9 +602,10 @@ function createDepartmentReliefLayer() {
     }
 
     const maskPixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-    const side = resolution + 1;
+    const heightResolution = resolution / 2;
+    const heightSide = heightResolution + 1;
     const insideCells = new Uint8Array(resolution * resolution);
-    const usedHeightSamples = new Uint8Array(side * side);
+    const usedHeightSamples = new Uint8Array(heightSide * heightSide);
     const cellElevations = new Float32Array(resolution * resolution);
     for (let row = 0; row < resolution; row += 1) {
       for (let column = 0; column < resolution; column += 1) {
@@ -610,49 +615,54 @@ function createDepartmentReliefLayer() {
         const cellIndex = row * resolution + column;
         if (!inside) continue;
         insideCells[cellIndex] = 1;
-        usedHeightSamples[row * side + column] = 1;
-        usedHeightSamples[row * side + column + 1] = 1;
-        usedHeightSamples[(row + 1) * side + column] = 1;
-        usedHeightSamples[(row + 1) * side + column + 1] = 1;
+        const heightRow = Math.floor(row / 2);
+        const heightColumn = Math.floor(column / 2);
+        usedHeightSamples[heightRow * heightSide + heightColumn] = 1;
+        usedHeightSamples[heightRow * heightSide + heightColumn + 1] = 1;
+        usedHeightSamples[(heightRow + 1) * heightSide + heightColumn] = 1;
+        usedHeightSamples[(heightRow + 1) * heightSide + heightColumn + 1] = 1;
       }
-      if (row % 16 === 15) {
+      if (row % 32 === 31) {
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         if (revision !== buildRevision) return;
       }
     }
 
-    const heights = new Float32Array(side * side);
+    const heights = new Float32Array(heightSide * heightSide);
     let minimum = Number.POSITIVE_INFINITY;
     let maximum = Number.NEGATIVE_INFINITY;
-    for (let row = 0; row <= resolution; row += 1) {
-      const latitude = north - (row / resolution) * (north - south);
-      for (let column = 0; column <= resolution; column += 1) {
-        const sampleIndex = row * side + column;
+    for (let row = 0; row <= heightResolution; row += 1) {
+      const latitude = north - (row / heightResolution) * (north - south);
+      for (let column = 0; column <= heightResolution; column += 1) {
+        const sampleIndex = row * heightSide + column;
         if (!usedHeightSamples[sampleIndex]) continue;
-        const longitude = west + (column / resolution) * (east - west);
+        const longitude = west + (column / heightResolution) * (east - west);
         const height = map.queryTerrainElevation([longitude, latitude]) ?? 0;
         heights[sampleIndex] = height;
         minimum = Math.min(minimum, height);
         maximum = Math.max(maximum, height);
       }
-      if (row % 16 === 15) {
+      if (row % 32 === 31) {
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         if (revision !== buildRevision) return;
       }
     }
 
-    for (let row = 0; row < resolution; row += 1) {
-      for (let column = 0; column < resolution; column += 1) {
-        const cellIndex = row * resolution + column;
-        if (!insideCells[cellIndex]) continue;
-        const northWest = heights[row * side + column];
-        const northEast = heights[row * side + column + 1];
-        const southWest = heights[(row + 1) * side + column];
-        const southEast = heights[(row + 1) * side + column + 1];
-        const sampledElevation = (northWest + northEast + southWest + southEast) / 4;
-        cellElevations[cellIndex] = Math.round(sampledElevation / heightStepMeters) * heightStepMeters;
+    for (let row = 0; row < heightResolution; row += 1) {
+      for (let column = 0; column < heightResolution; column += 1) {
+        const northWest = heights[row * heightSide + column];
+        const northEast = heights[row * heightSide + column + 1];
+        const southWest = heights[(row + 1) * heightSide + column];
+        const southEast = heights[(row + 1) * heightSide + column + 1];
+        const sampledElevation = Math.round(((northWest + northEast + southWest + southEast) / 4) / heightStepMeters) * heightStepMeters;
+        for (let subRow = 0; subRow < 2; subRow += 1) {
+          for (let subColumn = 0; subColumn < 2; subColumn += 1) {
+            const cellIndex = (row * 2 + subRow) * resolution + column * 2 + subColumn;
+            if (insideCells[cellIndex]) cellElevations[cellIndex] = sampledElevation;
+          }
+        }
       }
-      if (row % 16 === 15) {
+      if (row % 32 === 31) {
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         if (revision !== buildRevision) return;
       }
@@ -701,7 +711,7 @@ function createDepartmentReliefLayer() {
           addStepWall([westLongitude, southLatitude], [eastLongitude, southLatitude], Math.min(elevation, cellElevations[lowerIndex]), Math.max(elevation, cellElevations[lowerIndex]));
         }
       }
-      if (row % 16 === 15) {
+      if (row % 32 === 31) {
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         if (revision !== buildRevision) return;
       }
@@ -754,9 +764,7 @@ function createDepartmentReliefLayer() {
 
   function refresh() {
     if (!needsBuild || !featureGeometry || !map) return;
-    const polygons = featureGeometry.type === "Polygon" ? [featureGeometry.coordinates] : featureGeometry.coordinates;
-    const sample = polygons[0]?.[0]?.[0];
-    if (sample && map.queryTerrainElevation(sample as [number, number]) === null) {
+    if (terrainSample && map.queryTerrainElevation(terrainSample) === null) {
       // Department boundaries can load before the DEM tile at this zoom. Keep the
       // selected feature queued until MapLibre can return real terrain elevations.
       if (!buildRetryTimer && buildRetryCount < 40) {
@@ -810,11 +818,12 @@ function createDepartmentReliefLayer() {
       map = null;
       glContext = null;
     },
-    setFeature(geometry: unknown | null) {
+    setFeature(geometry: unknown | null, sample?: [number, number]) {
       buildRevision += 1;
       if (buildRetryTimer) clearTimeout(buildRetryTimer);
       buildRetryTimer = null;
       featureGeometry = geometry as DepartmentPolygonGeometry | null;
+      terrainSample = sample ?? null;
       needsBuild = Boolean(featureGeometry);
       buildRetryCount = 0;
       vertexCount = 0;
@@ -836,8 +845,10 @@ function createDepartmentReliefLayer() {
       }
       gl.useProgram(program);
       const projection = args.defaultProjectionData;
-      gl.uniformMatrix4fv(gl.getUniformLocation(program, "u_projection_fallback_matrix"), false, projection.fallbackMatrix);
-      gl.uniformMatrix4fv(gl.getUniformLocation(program, "u_projection_matrix"), false, projection.mainMatrix);
+      fallbackMatrixScratch.set(projection.fallbackMatrix);
+      mainMatrixScratch.set(projection.mainMatrix);
+      gl.uniformMatrix4fv(gl.getUniformLocation(program, "u_projection_fallback_matrix"), false, fallbackMatrixScratch);
+      gl.uniformMatrix4fv(gl.getUniformLocation(program, "u_projection_matrix"), false, mainMatrixScratch);
       gl.uniform4f(gl.getUniformLocation(program, "u_projection_tile_mercator_coords"), ...projection.tileMercatorCoords as [number, number, number, number]);
       gl.uniform4f(gl.getUniformLocation(program, "u_projection_clipping_plane"), ...projection.clippingPlane as [number, number, number, number]);
       gl.uniform1f(gl.getUniformLocation(program, "u_projection_transition"), projection.projectionTransition);
@@ -1089,7 +1100,7 @@ function Globe({
                 latestSelectedDepartment.current = selection;
                 latestDepartmentSelect.current(selection);
                 setDepartmentHighlight(globeMap, departmentName);
-                departmentReliefLayerRef.current?.setFeature(department.geometry);
+                departmentReliefLayerRef.current?.setFeature(department.geometry, [event.lngLat.lng, event.lngLat.lat]);
                 for (const id of ["col-department-selected-fill", "col-department-selected"]) globeMap.setLayoutProperty(id, "visibility", "visible");
                 const bounds = geometryBounds(department.geometry);
                 if (bounds) {
