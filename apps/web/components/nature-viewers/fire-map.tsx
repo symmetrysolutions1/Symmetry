@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CALI_AOI } from "@/lib/nature-layers";
+import * as maplibregl from "maplibre-gl";
 
 type Props = { active: boolean };
 
@@ -37,9 +38,12 @@ export type MapLibreMap = {
   once(event: string, listener: () => void): void;
   project(coordinates: [number, number]): MapLibrePoint;
   getZoom(): number;
+  getCenter(): { lng: number; lat: number };
+  zoomIn(options?: { duration?: number }): void;
+  zoomOut(options?: { duration?: number }): void;
   getContainer(): HTMLElement;
   getLayer(id: string): unknown;
-  getSource(id: string): { setTiles?: (tiles: string[]) => void } | undefined;
+  getSource(id: string): { setTiles?: (tiles: string[]) => void; setData?: (data: unknown) => void } | undefined;
   setLayoutProperty(id: string, property: string, value: unknown): void;
   isStyleLoaded(): boolean;
   flyTo(options: { center: [number, number]; zoom: number; duration: number }): void;
@@ -59,6 +63,7 @@ type MapLibreMarker = {
 };
 export type MapLibreNamespace = {
   Map: new (options: Record<string, unknown>) => MapLibreMap;
+  setWorkerUrl(url: string): void;
   NavigationControl: new (options: { showCompass: boolean }) => unknown;
   AttributionControl: new (options: { compact: boolean }) => unknown;
   Popup: new (options: MapLibrePopupOptions) => MapLibrePopup;
@@ -73,36 +78,8 @@ declare global {
 
 export function loadMapLibre(): Promise<MapLibreNamespace> {
   if (typeof window === "undefined") return Promise.reject(new Error("ssr"));
-  if (window.maplibregl) return Promise.resolve(window.maplibregl);
-  return new Promise((resolve, reject) => {
-    const cssId = "maplibre-css";
-    if (!document.getElementById(cssId)) {
-      const link = document.createElement("link");
-      link.id = cssId;
-      link.rel = "stylesheet";
-      link.href = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css";
-      document.head.appendChild(link);
-    }
-    const existing = document.querySelector("script[data-maplibre]");
-    if (existing) {
-      existing.addEventListener("load", () => {
-        if (window.maplibregl) resolve(window.maplibregl);
-        else reject(new Error("maplibre load failed"));
-      });
-      existing.addEventListener("error", () => reject(new Error("maplibre load failed")));
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js";
-    script.async = true;
-    script.dataset.maplibre = "1";
-    script.onload = () => {
-      if (window.maplibregl) resolve(window.maplibregl);
-      else reject(new Error("maplibre load failed"));
-    };
-    script.onerror = () => reject(new Error("maplibre load failed"));
-    document.body.appendChild(script);
-  });
+  maplibregl.setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString());
+  return Promise.resolve(maplibregl as unknown as MapLibreNamespace);
 }
 
 const HOTSPOT_VISUALS = [
