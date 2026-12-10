@@ -40,6 +40,7 @@
 .quickBubbleIcon > svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; }
 .quickMenuSatellites { gap: 3px; padding: 8px 7px; }
 .quickMenuSatellites > button { width: 132px; height: 34px; }
+.quickMenuSatellites > button small { color: #ff4e20; }
 .quickMenuSatellites .quickBubbleIcon > svg { width: 27px; height: 22px; }
 .quickMenuFarm { justify-items: end; min-width: 132px; gap: 3px; }
 .quickMenuFarm > button { display: none; }
@@ -537,11 +538,9 @@
   position: absolute;
   z-index: 24;
   top: calc(env(safe-area-inset-top, 0px) + 88px);
-  right: clamp(14px, 3vw, 28px);
   left: clamp(14px, 3vw, 28px);
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  display: grid;
+  justify-items: start;
   pointer-events: none;
 }
 .mapNavigationLeft { display: grid; justify-items: start; gap: 6px; }
@@ -566,6 +565,28 @@
 .mapNavigation button.mapNavigationColombia { border-color: rgba(217, 255, 100, .4); background: rgba(31, 43, 21, .82); color: #e8f3ce; }
 .mapNavigation button.mapNavigationColombia span { color: #d9ff64; }
 .mapNavigation button.mapNavigationColombia:hover { border-color: #d9ff64; background: rgba(53, 71, 31, .9); }
+.mapNotice {
+  position: absolute;
+  z-index: 24;
+  top: calc(env(safe-area-inset-top, 0px) + 88px);
+  left: clamp(14px, 3vw, 28px);
+  display: flex;
+  width: min(330px, calc(100vw - 36px));
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(88, 205, 235, .14);
+  border-radius: 7px;
+  background: rgba(4, 10, 14, .84);
+  color: #79d9ef;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
+  font: 600 9px/1.5 var(--telemetry);
+  backdrop-filter: blur(10px);
+}
+.mapNoticeAfterNavigation { top: calc(env(safe-area-inset-top, 0px) + 174px); }
+.mapNotice button { flex: 0 0 auto; padding: 0; border: 0; background: transparent; color: #79d9ef; cursor: pointer; font-size: 18px; line-height: 1; }
+.farmScreen .mapNoticeAfterNavigation { top: calc(env(safe-area-inset-top, 0px) + 192px); }
 .departmentCard {
   position: absolute;
   z-index: 24;
@@ -583,6 +604,26 @@
   animation: cardIn .28s ease both;
 }
 .departmentCard > span { color: #9ba69f; font: 700 7px var(--telemetry); letter-spacing: .1em; }
+.departmentCard > span { padding-right: 38px; }
+.departmentCard > .departmentCardClose {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  grid-template-columns: 1fr;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(255, 78, 32, .68);
+  border-radius: 50%;
+  background: rgba(3, 6, 8, .94);
+  color: var(--orange);
+  cursor: pointer;
+  font: 500 18px/1 var(--future);
+}
+.departmentCard > .departmentCardClose:hover { border-color: var(--orange); box-shadow: 0 0 12px rgba(255, 78, 32, .36); }
 .departmentCard > strong { color: var(--orange); font: 600 17px var(--telemetry); }
 .departmentCard > small { color: #f0f1e9; font: 9px var(--telemetry); letter-spacing: .04em; }
 .departmentCard > p { margin: 0; color: #acd39a; font: 10px/1.55 var(--future); }
@@ -608,6 +649,9 @@
 @media (max-width: 620px) {
   .mapNavigation { top: calc(env(safe-area-inset-top, 0px) + 84px); }
   .mapNavigation button { min-height: 34px; gap: 5px; padding: 0 9px; font-size: 7px; }
+  .mapNotice { top: calc(env(safe-area-inset-top, 0px) + 84px); width: min(290px, calc(100vw - 28px)); padding: 9px 10px; font-size: 8px; }
+  .mapNoticeAfterNavigation { top: calc(env(safe-area-inset-top, 0px) + 162px); }
+  .farmScreen .mapNoticeAfterNavigation { top: calc(env(safe-area-inset-top, 0px) + 166px); }
   .departmentCard { bottom: 16px; gap: 7px; padding: 12px; }
   .departmentCard > strong { font-size: 14px; }
   .departmentCard > p { font-size: 9px; }
@@ -617,35 +661,70 @@
 /* Keep every satellite detail on one card without an inner scroll area. */
 .spaceScreen .satelliteCard {
   top: calc(50% + 8px);
+  display: flex;
+  height: min(78svh, 620px);
+  flex-direction: column;
   max-height: calc(100svh - 132px);
   overflow: hidden;
 }
-.spaceScreen .cardControls { flex: 0 0 42px; }
+.spaceScreen .cardControls { position: relative; flex: 0 0 42px; }
 .spaceScreen .cardArtWrap,
 .spaceScreen .satelliteCard .cardArtWrap {
-  flex: 0 0 150px;
-  height: 150px;
+  min-height: 0;
+  flex: 2.5 1 0;
+  height: auto;
 }
 .spaceScreen .cardBody {
+  min-height: 0;
+  flex: 1 1 0;
   padding: 10px 15px 12px;
-  overflow: visible;
+  overflow: hidden;
 }
-.spaceScreen .cardBody h2 { margin: 7px 0 5px; font-size: 20px; line-height: 1.08; }
+.spaceScreen .cardTitleRow {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 7px;
+  margin-bottom: 7px;
+  white-space: nowrap;
+}
+.spaceScreen .signalDot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  align-self: center;
+  border-radius: 50%;
+  background: var(--satellite-accent);
+  box-shadow: 0 0 9px color-mix(in srgb, var(--satellite-accent) 55%, transparent);
+}
+.spaceScreen .cardTag {
+  flex: 0 1 auto;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--satellite-accent);
+  font-size: 6px;
+  letter-spacing: .035em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.spaceScreen .cardBody h2 { min-width: 0; margin: 0; overflow: hidden; color: #f4f3ed; font-size: 12px; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
 .spaceScreen .cardBody > p { font-size: 9px; line-height: 1.42; }
-.spaceScreen .specGrid { margin: 8px 0; padding: 7px 0; }
+.spaceScreen .specGrid { margin: 5px 0 0; padding: 5px 0 0; }
 .spaceScreen .specGrid strong { font-size: 8px; }
-.spaceScreen .conceptNote { margin-top: 6px; }
 @media (max-width: 620px) {
-  .spaceScreen .satelliteCard { top: calc(50% + 4px); max-height: calc(100svh - 126px); }
+  .spaceScreen .satelliteCard { top: calc(50% + 4px); height: min(78svh, 620px); max-height: calc(100svh - 126px); }
   .spaceScreen .cardControls { flex-basis: 38px; }
-  .spaceScreen .satelliteCard .cardArtWrap { flex-basis: 132px; height: 132px; }
+  .spaceScreen .satelliteCard .cardArtWrap { flex: 2.5 1 0; height: auto; }
   .spaceScreen .cardBody { padding: 8px 12px 9px; }
-  .spaceScreen .cardBody h2 { margin: 5px 0 4px; font-size: 17px; line-height: 1.08; }
+  .spaceScreen .cardTitleRow { gap: 5px; margin-bottom: 5px; }
+  .spaceScreen .cardTag { font-size: 5.5px; }
+  .spaceScreen .cardBody h2 { font-size: 10px; line-height: 1.08; }
   .spaceScreen .cardBody > p { font-size: 8px; line-height: 1.35; }
-  .spaceScreen .specGrid { margin: 6px 0; padding: 6px 0; }
+  .spaceScreen .specGrid { margin: 4px 0 0; padding: 4px 0 0; }
   .spaceScreen .specGrid small { font-size: 6px; }
   .spaceScreen .specGrid strong { font-size: 7px; }
-  .spaceScreen .conceptNote { margin-top: 4px; font-size: 6px; }
 }
 
 .cardImageButton {
@@ -770,3 +849,4 @@
   .cardControls { height: 38px; margin: 0; padding: 0 9px; }
   .satelliteCard .cardArtWrap { height: 145px; }
 }
+

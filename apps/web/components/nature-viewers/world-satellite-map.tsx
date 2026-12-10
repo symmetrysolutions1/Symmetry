@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { loadMapLibre, type MapLibreMap } from "@/components/nature-viewers/fire-map";
+import { ViewerAltitudeReadout } from "@/components/nature-viewers/viewer-altitude";
 import styles from "./world-satellite-map.module.css";
 
 type Place = { label: string; aliases: string[]; center: [number, number]; zoom: number };
@@ -27,6 +28,7 @@ function normalize(value: string) {
 export function WorldSatelliteMap() {
   const mapElement = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapHandle | null>(null);
+  const [altitudeMap, setAltitudeMap] = useState<MapHandle | null>(null);
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState("");
   const [mapError, setMapError] = useState(false);
@@ -98,6 +100,7 @@ export function WorldSatelliteMap() {
           }
         });
         mapRef.current = map;
+        setAltitudeMap(map);
       } catch {
         if (!cancelled) setMapError(true);
       }
@@ -141,6 +144,7 @@ export function WorldSatelliteMap() {
   return (
     <div className={styles.frame}>
       <div ref={mapElement} className={styles.mapCanvas} role="application" aria-label="Mapa satelital global interactivo" />
+      <ViewerAltitudeReadout map={altitudeMap} />
       <form className={styles.search} onSubmit={search} role="search">
         <label className={styles.searchLabel} htmlFor={`${listId}-query`}>BUSCAR EN EL PLANETA</label>
         <div className={styles.searchRow}>
@@ -172,3 +176,4 @@ export function WorldSatelliteMap() {
     </div>
   );
 }
+

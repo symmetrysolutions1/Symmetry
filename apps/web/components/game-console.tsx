@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { loadMapLibre, type MapLibreMap } from "@/components/nature-viewers/fire-map";
+import { ViewerAltitudeReadout } from "@/components/nature-viewers/viewer-altitude";
 import styles from "./game-console.module.css";
 
 type SatelliteId = "terra" | "noaa20" | "sentinel2" | "sentinel1" | "noaa21" | "aqua" | "suomiNpp" | "goes19" | "gpmCore";
@@ -22,7 +23,7 @@ type DepartmentPolygonGeometry = { type: "Polygon"; coordinates: number[][][] } 
 type PointFeatureCollection = { type: "FeatureCollection"; features: Array<{ type: "Feature"; properties: Record<string, string>; geometry: { type: "Point"; coordinates: [number, number] } }> };
 type EarthMap = Omit<MapLibreMap, "on"> & {
   on(event: "click", listener: (event: EarthClickEvent) => void): void;
-  on(event: "zoom", listener: () => void): void;
+  on(event: "zoom" | "move" | "moveend", listener: () => void): void;
   on(event: "zoomend", listener: () => void): void;
   on(event: "idle", listener: () => void): void;
   on(event: "dragstart" | "drag" | "touchstart" | "touchmove" | "wheel" | "dblclick", listener: () => void): void;
@@ -64,6 +65,10 @@ function geometryBounds(geometry: unknown): [[number, number], [number, number]]
   const latitudes = positions.map(([, latitude]) => latitude);
   return [[Math.min(...longitudes), Math.min(...latitudes)], [Math.max(...longitudes), Math.max(...latitudes)]];
 }
+
+// Precomputed from Colombia's bounds (-81.7356,-4.2294 to -66.8485,13.3945),
+// a 448×448 grid, and a 64 px target cell; keep render-time zoom math out.
+const WORLD_MAX_ZOOM = 7.5;
 
 type Satellite = {
   id: SatelliteId;
@@ -760,8 +765,9 @@ function createDepartmentReliefLayer() {
     outlineVertexCount = outline.length / 6;
     needsBuild = false;
     map.triggerRepaint();
-    if (meshResolution < resolution) {
-      void rebuildMesh(revision, resolution).catch((error: unknown) => {
+    const nextResolution = meshResolution < 112 ? 112 : meshResolution < resolution ? resolution : null;
+    if (nextResolution) {
+      void rebuildMesh(revision, nextResolution).catch((error: unknown) => {
         if (revision === buildRevision) console.error("No se pudo refinar la malla 8-bit", error);
       });
     }
@@ -899,6 +905,8 @@ function Globe({
   centerRequest,
   gpsCoordinates,
   hillshadeVisible,
+  notice,
+  onNoticeClear,
 }: {
   selectedCountry: CountrySelection | null;
   onCountrySelect: (country: CountrySelection | null) => void;
@@ -911,14 +919,18 @@ function Globe({
   centerRequest: number;
   gpsCoordinates: [number, number] | null;
   hillshadeVisible: boolean;
+  notice: string;
+  onNoticeClear: () => void;
 }) {
   const mapElement = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const satelliteButtons = useRef<Partial<Record<SatelliteId, HTMLButtonElement>>>({});
   const departmentReliefLayerRef = useRef<ReturnType<typeof createDepartmentReliefLayer> | null>(null);
   const orbitStartedAt = useRef<number | null>(null);
+  const followSatelliteAfter = useRef<number | null>(null);
   const lastEarthInteractionAt = useRef(0);
   const [mapReady, setMapReady] = useState(false);
+  const [altitudeMap, setAltitudeMap] = useState<MapLibreMap | null>(null);
   const [zoomLevel, setZoomLevel] = useState(1.2);
   const [mapMode, setMapMode] = useState(false);
   const latestCountrySelect = useRef(onCountrySelect);
@@ -927,9 +939,6 @@ function Globe({
   const latestSelectedDepartment = useRef(selectedDepartment);
   const latestMapModeChange = useRef(onMapModeChange);
   const lastMapMode = useRef(false);
-  const selectedCountryName = selectedCountry?.code
-    ? new Intl.DisplayNames(["es"], { type: "region" }).of(selectedCountry.code) ?? selectedCountry.name
-    : selectedCountry?.name;
 
   useEffect(() => {
     latestCountrySelect.current = onCountrySelect;
@@ -951,16 +960,22 @@ function Globe({
       const width = map.getContainer().clientWidth;
       const height = map.getContainer().clientHeight;
       const elapsed = (now - (orbitStartedAt.current ?? now)) / 1000;
+      const selectedSatellite = satellites.find((satellite) => satellite.id === selectedSatelliteId);
+      if (selectedSatellite && followSatelliteAfter.current !== null && now >= followSatelliteAfter.current) {
+        const trackingMap = map as unknown as EarthMap & { setCenter: (center: [number, number]) => void };
+        trackingMap.setCenter(satellitePosition(selectedSatellite, elapsed));
+        center = map.getCenter();
+      }
       // Spin the Earth gently while the orbital view is visible. Applying the
       // longitude drift to the current camera center keeps user drags additive.
-      if (zoom < 3.15) {
+      if (zoom < 3.15 && !selectedSatelliteId) {
         if (now - lastEarthInteractionAt.current < 3000) {
           previousRotationAt = now;
         }
-        const rotationSeconds = Math.min((now - previousRotationAt) / 1000, 0.1);
+        const rotationSeconds = Math.max(0, (now - previousRotationAt) / 1000);
         if (now - lastEarthInteractionAt.current >= 3000 && rotationSeconds >= 0.05) {
           const rotatingMap = map as unknown as EarthMap & { setCenter: (center: [number, number]) => void };
-          const rotationRate = 360 / 105; // 360° every 105 seconds
+          const rotationRate = 360 / 112; // 360° every 112 seconds
           rotatingMap.setCenter([center.lng + rotationRate * rotationSeconds, center.lat]);
           center = map.getCenter();
           previousRotationAt = now;
@@ -998,9 +1013,11 @@ function Globe({
       const satellite = satellites.find((item) => item.id === selectedSatelliteId);
       if (satellite) {
         const position = satellitePosition(satellite, (performance.now() - (orbitStartedAt.current ?? performance.now())) / 1000);
+        followSatelliteAfter.current = performance.now() + 1500;
         map.flyTo({ center: position, zoom: 2.85, duration: 1450, pitch: 8 });
       }
     } else if (previousSatellite.current) {
+      followSatelliteAfter.current = null;
       map.flyTo({ center: [-73.7, 4.2], zoom: 1.2, duration: 1150, pitch: 0 });
     }
     previousSatellite.current = selectedSatelliteId;
@@ -1022,13 +1039,37 @@ function Globe({
             sources: { "earth-imagery": { type: "raster", tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"], tileSize: 256, maxzoom: 18, attribution: "Tiles © Esri, Maxar, Earthstar Geographics, and the GIS User Community" } },
             layers: [{ id: "earth-imagery", type: "raster", source: "earth-imagery" }],
           },
-          center: selectedCountry?.coordinates ?? [-73.7, 4.2], zoom: selectedCountry?.name.toLowerCase() === "colombia" ? 5.15 : selectedCountry ? 3.3 : 1.2, minZoom: 0.8, maxZoom: 15, renderWorldCopies: false, attributionControl: false,
+          center: selectedCountry?.coordinates ?? [-73.7, 4.2], zoom: selectedCountry?.name.toLowerCase() === "colombia" ? 5.15 : selectedCountry ? 3.3 : 1.2, minZoom: 0.8, maxZoom: WORLD_MAX_ZOOM, renderWorldCopies: false, attributionControl: false,
           dragRotate: true, touchZoomRotate: true, touchPitch: false,
         });
         mapRef.current = map;
+        setAltitudeMap(map);
         setMapReady(true);
         const noteEarthInteraction = () => { lastEarthInteractionAt.current = performance.now(); };
         const interactionMap = map as unknown as EarthMap;
+        const syncCountryAtCamera = () => {
+          if (!map || cancelled || !map.getLayer("earth-country-hit")) return;
+          const globeMap = map as unknown as EarthMap;
+          const zoom = globeMap.getZoom();
+          const center = globeMap.getCenter();
+          const centerPoint = globeMap.project([center.lng, center.lat]);
+          const countryFeature = globeMap.queryRenderedFeatures(centerPoint, { layers: ["earth-country-hit"] })[0];
+          const countryName = String(countryFeature?.properties?.ADMIN ?? countryFeature?.properties?.NAME ?? "").trim();
+          const isColombia = countryName.toLowerCase() === "colombia";
+          const shouldShowDepartments = zoom >= 3.15 && isColombia;
+          const departmentVisibility = shouldShowDepartments ? "visible" : "none";
+          for (const id of ["col-departments-hit", "col-departments-outline"]) {
+            if (globeMap.getLayer(id)) globeMap.setLayoutProperty(id, "visibility", departmentVisibility);
+          }
+
+          if (countryFeature && zoom >= 3.15 && countryName && latestSelectedCountry.current?.name.toLowerCase() !== countryName.toLowerCase()) {
+            const code = String(countryFeature.properties?.ISO_A2 ?? countryFeature.properties?.iso_a2 ?? countryFeature.properties?.WB_A2 ?? "").trim();
+            const country = { name: countryName, code, coordinates: [center.lng, center.lat] as [number, number] };
+            latestSelectedCountry.current = country;
+            latestCountrySelect.current(country);
+          }
+
+        };
         for (const event of ["dragstart", "drag", "touchstart", "touchmove", "wheel", "dblclick"] as const) {
           interactionMap.on(event, noteEarthInteraction);
         }
@@ -1045,19 +1086,10 @@ function Globe({
           if (lastMapMode.current !== nextMapMode) {
             lastMapMode.current = nextMapMode;
             latestMapModeChange.current(nextMapMode);
-            if (map.getLayer("col-departments-hit")) {
-              const showColombia = nextMapMode && latestSelectedCountry.current?.name.toLowerCase() === "colombia";
-              const departmentVisibility = showColombia ? "visible" : "none";
-          const selectedVisibility = latestSelectedDepartment.current ? "visible" : "none";
-              for (const id of ["col-departments-hit", "col-departments-outline"]) {
-                (map as unknown as EarthMap).setLayoutProperty(id, "visibility", departmentVisibility);
-              }
-              for (const id of ["col-department-selected-fill", "col-department-selected"]) {
-                (map as unknown as EarthMap).setLayoutProperty(id, "visibility", selectedVisibility);
-              }
-            }
           }
+          syncCountryAtCamera();
         });
+        map.on("moveend", syncCountryAtCamera);
         map.on("zoomend", () => {
           if (!map || cancelled) return;
           const settledZoom = map.getZoom();
@@ -1065,6 +1097,7 @@ function Globe({
             latestSelectedCountry.current = null;
             latestCountrySelect.current(null);
           }
+          syncCountryAtCamera();
         });
         map.on("error", () => { if (!cancelled) setMapReady(true); });
         map.once("load", () => {
@@ -1084,7 +1117,10 @@ function Globe({
           const departmentReliefLayer = createDepartmentReliefLayer();
           departmentReliefLayerRef.current = departmentReliefLayer;
           map.addLayer(departmentReliefLayer);
-          (map as EarthMap).on("idle", () => departmentReliefLayer.refresh());
+          (map as EarthMap).on("idle", () => {
+            syncCountryAtCamera();
+            departmentReliefLayer.refresh();
+          });
           const globeMap = map as unknown as EarthMap;
           globeMap.on("click", (event) => {
             lastEarthInteractionAt.current = performance.now();
@@ -1190,7 +1226,6 @@ function Globe({
   }, [centerRequest, gpsCoordinates, selectedDepartment, selectedCountry]);
 
   function adjustZoom(direction: "in" | "out") {
-    lastEarthInteractionAt.current = performance.now();
     if (direction === "in") mapRef.current?.zoomIn({ duration: 220 });
     else if (latestSelectedDepartment.current) returnToAerialView();
     else mapRef.current?.zoomOut({ duration: 400 });
@@ -1250,18 +1285,28 @@ function Globe({
       </div>
       {!mapMode && <div className={styles.globeInteractionHint}>ARRASTRA PARA GIRAR <i>·</i> PINZA PARA ACERCAR</div>}
       <div className={styles.globeTools}>
-        <button type="button" onClick={() => adjustZoom("out")} aria-label="Alejar el globo">−</button>
-        <button type="button" onClick={() => adjustZoom("in")} aria-label="Acercar el globo">+</button>
+        <button type="button" onClick={() => { lastEarthInteractionAt.current = performance.now(); adjustZoom("out"); }} aria-label="Alejar el globo">−</button>
+        <button type="button" onClick={() => { lastEarthInteractionAt.current = performance.now(); adjustZoom("in"); }} aria-label="Acercar el globo">+</button>
       </div>
-      {selectedCountry && !mapMode && <div className={styles.countrySelection}><small>PAÍS SELECCIONADO</small><strong>{selectedCountry.name}</strong><span>{Math.abs(selectedCountry.coordinates[1]).toFixed(3)}° {selectedCountry.coordinates[1] < 0 ? "S" : "N"} · {Math.abs(selectedCountry.coordinates[0]).toFixed(3)}° {selectedCountry.coordinates[0] < 0 ? "O" : "E"}</span>{selectedCountry.name.toLowerCase() === "colombia" ? <span className={styles.countryPrompt}>Elige uno de sus departamentos</span> : <button type="button" onClick={onEnterFarm}>Abrir finca aquí <i>↗</i></button>}</div>}
+      <ViewerAltitudeReadout map={mapReady ? altitudeMap : null} />
       {mapMode && <nav className={styles.mapNavigation} aria-label="Navegación geográfica">
         <div className={styles.mapNavigationLeft}>
-          <button type="button" onClick={returnToAerialView} aria-label={selectedCountryName ? `Volver a ${selectedCountryName}` : "Volver al país seleccionado"}>↙ <span>VOLVER A {selectedCountryName?.toUpperCase() ?? "PAÍS"}</span></button>
-          {selectedCountry?.name.toLowerCase() !== "colombia" && <button className={styles.mapNavigationColombia} type="button" onClick={returnToColombia} aria-label="Volver a Colombia">↙ <span>VOLVER A COLOMBIA</span></button>}
+          <button type="button" onClick={returnToGlobe} aria-label="Volver al globo">↙ <span>VOLVER AL GLOBO</span></button>
+          <button className={styles.mapNavigationColombia} type="button" onClick={returnToColombia} aria-label="Volver a Colombia">↙ <span>VOLVER A COLOMBIA</span></button>
         </div>
-        <button type="button" onClick={returnToGlobe} aria-label="Volver al globo">↙ <span>VOLVER AL GLOBO</span></button>
       </nav>}
+      {(selectedSatelliteId === null || notice) && <div className={`${styles.mapNotice} ${mapMode ? styles.mapNoticeAfterNavigation : ""}`} role="status">
+        <span>{notice || (selectedDepartment
+          ? `Departamento ${selectedDepartment.name}: entra para definir granjas y lotes.`
+          : selectedCountry?.name.toLowerCase() === "colombia" && mapMode
+            ? "Colombia está a escala departamental. Selecciona un departamento para continuar."
+            : selectedCountry
+              ? `País enfocado: ${selectedCountry.name}. Acércate para explorar sus divisiones.`
+              : "Acércate y selecciona un país para ver sus divisiones.")}</span>
+        {notice && <button onClick={onNoticeClear} type="button" aria-label="Cerrar aviso">×</button>}
+      </div>}
       {selectedDepartment && <aside className={styles.departmentCard}>
+        <button className={styles.departmentCardClose} type="button" onClick={returnToColombia} aria-label="Cerrar departamento y volver a Colombia" title="Volver al visor Colombia">×</button>
         <span>DEPARTAMENTO · DIVIPOLA {selectedDepartment.code}</span>
         <strong>{selectedDepartment.name}</strong>
         <small>{Math.abs(selectedDepartment.coordinates[1]).toFixed(3)}° {selectedDepartment.coordinates[1] < 0 ? "S" : "N"} · {Math.abs(selectedDepartment.coordinates[0]).toFixed(3)}° {selectedDepartment.coordinates[0] < 0 ? "O" : "E"}</small>
@@ -1299,6 +1344,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   const [activeLotIndex, setActiveLotIndex] = useState(0);
   const [notice, setNotice] = useState("");
   const [mapReady, setMapReady] = useState(false);
+  const [altitudeMap, setAltitudeMap] = useState<MapLibreMap | null>(null);
   const [drawMode, setDrawMode] = useState(false);
   const [draftPoints, setDraftPoints] = useState<[number, number][]>([]);
   const [activeFarmTool, setActiveFarmTool] = useState<FarmTool>(null);
@@ -1449,6 +1495,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
           center: farmCenter, zoom: selectedCountry ? 11 : 11.4, pitch: 42, minZoom: 2, maxZoom: 18, attributionControl: false,
         });
         mapRef.current = map;
+        setAltitudeMap(map);
         map.addControl(new maplibre.NavigationControl({ showCompass: false }), "top-right");
         map.on("error", () => { if (!cancelled) setNotice("El mapa satelital no cargó. Prueba otra vez más tarde."); });
         map.once("load", () => {
@@ -1739,7 +1786,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
       {screen !== "farm" ? (
         <section className={`${styles.spaceScreen} ${isFullMap ? styles.spaceMapMode : ""}`}>
           <div className={styles.spaceBackdrop} />
-          <Globe selectedCountry={selectedCountry} onCountrySelect={setSelectedCountry} selectedDepartment={selectedDepartment} onDepartmentSelect={setSelectedDepartment} onEnterFarm={startFarm} onMapModeChange={setIsFullMap} selectedSatelliteId={selectedSatelliteId} onSatelliteSelect={(id) => { setSelected(id); setSelectedSatelliteId(id); resetSatelliteImage(); setScreen("satellite"); }} centerRequest={centerRequest} gpsCoordinates={gpsCoordinates} hillshadeVisible={hillshadeVisible} />
+          <Globe selectedCountry={selectedCountry} onCountrySelect={setSelectedCountry} selectedDepartment={selectedDepartment} onDepartmentSelect={setSelectedDepartment} onEnterFarm={startFarm} onMapModeChange={setIsFullMap} selectedSatelliteId={selectedSatelliteId} onSatelliteSelect={(id) => { setSelected(id); setSelectedSatelliteId(id); resetSatelliteImage(); setScreen("satellite"); }} centerRequest={centerRequest} gpsCoordinates={gpsCoordinates} hillshadeVisible={hillshadeVisible} notice={notice} onNoticeClear={() => setNotice("")} />
 
           {screen === "satellite" && <aside className={styles.satelliteCard} style={{ "--satellite-accent": currentSatellite.color } as CSSProperties & { "--satellite-accent": string }}>
             <div className={styles.cardControls}>
@@ -1747,7 +1794,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
               <button className={styles.cardClose} onClick={() => { setScreen("orbit"); setSelectedSatelliteId(null); resetSatelliteImage(); }} type="button" aria-label={`Cerrar tarjeta de ${currentSatellite.name}`} title="Cerrar tarjeta">×</button>
             </div>
             <div className={styles.cardArtWrap}><button className={styles.cardImageButton} type="button" aria-label={`Ampliar imagen de ${currentSatellite.name}`} onClick={openSatelliteImage}><Image className={styles.satellitePhoto} src={currentSatellite.image} alt={`Referencia visual de ${currentSatellite.name}`} fill sizes="(max-width: 620px) 92vw, 360px" priority /></button></div>
-            <div className={styles.cardBody}><span className={styles.cardTag}>{currentSatellite.tag}</span><h2>{currentSatellite.purpose}</h2><p>{currentSatellite.detail}</p><div className={styles.specGrid}><div><small>SENSOR</small><strong>{currentSatellite.sensor}</strong></div><div><small>FUENTE</small><strong>{currentSatellite.agency}</strong></div></div><small className={styles.conceptNote}>Datos demostrativos · sin consulta orbital en vivo</small></div>
+            <div className={styles.cardBody}><div className={styles.cardTitleRow}><i className={styles.signalDot} aria-hidden="true" /><span className={styles.cardTag}>{currentSatellite.tag}</span><h2 title={currentSatellite.purpose}>{currentSatellite.purpose}</h2></div><p>{currentSatellite.detail}</p><div className={styles.specGrid}><div><small>SENSOR</small><strong>{currentSatellite.sensor}</strong></div><div><small>FUENTE</small><strong>{currentSatellite.agency}</strong></div></div></div>
           </aside>}
 
           {screen === "satellite" && isSatelliteImageExpanded && <div className={styles.photoLightbox} role="dialog" aria-modal="true" aria-label={`Imagen ampliada de ${currentSatellite.name}`} onClick={resetSatelliteImage}>
@@ -1767,16 +1814,18 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
           <div className={styles.mapWrap}>
             <div ref={mapElement} className={styles.map} />
             {!mapReady && <div className={styles.mapFallback}><span>CARGANDO VISOR SATELITAL</span></div>}
+            <ViewerAltitudeReadout map={mapReady ? altitudeMap : null} />
             <button className={`${styles.farmBack} ${styles.farmBackColombia}`} type="button" onClick={returnToColombiaViewer}>← VOLVER AL VISOR COLOMBIA</button>
             <button className={`${styles.farmBack} ${styles.farmBackGlobal}`} type="button" onClick={returnToGlobalViewer}>← VOLVER AL VISOR GLOBAL</button>
-            {activeFarmTool && <div className={styles.farmToolHint}>{activeFarmTool === "farm" ? "TOCA EL MAPA PARA UBICAR LA GRANJA" : activeFarmTool === "lot" ? `LOTE · MARCA ESQUINAS (${draftPoints.length})` : activeFarmTool === "plant" ? "SIEMBRA · TOCA EL MAPA PARA PLANTAR" : "COSECHA · TOCA CERCA DE UN CULTIVO"}</div>}
-            {!activeFarmTool && farmToolMessage && <div className={styles.farmToolHint} role="status">{farmToolMessage}</div>}
+            <div className={`${styles.mapNotice} ${styles.mapNoticeAfterNavigation}`} role="status">
+              <span>{notice || farmToolMessage || (activeFarmTool === "farm" ? "Toca el mapa para ubicar la granja." : activeFarmTool === "lot" ? `Lote: marca sus esquinas (${draftPoints.length}).` : activeFarmTool === "plant" ? "Siembra: toca el mapa para plantar." : activeFarmTool === "harvest" ? "Cosecha: toca cerca de un cultivo." : "Usa las herramientas para definir granjas, lotes, siembra y cosecha.")}</span>
+              {(notice || farmToolMessage) && <button onClick={() => { setNotice(""); setFarmToolMessage(""); }} type="button" aria-label="Cerrar aviso">×</button>}
+            </div>
             {activeFarmTool === "lot" && draftPoints.length >= 3 && <button className={styles.saveLotMapButton} type="button" onClick={saveCurrentLot}>GUARDAR LOTE · {draftPoints.length} PUNTOS</button>}
             <div className={styles.mapAttribution}><a href="https://mapterhorn.com/attribution/" target="_blank" rel="noreferrer">RELIEVE © COPERNICUS DEM / MAPTERHORN</a> · IMAGEN © ESRI</div>
           </div>
         </section>
       )}
-      {screen !== "farm" && notice && <div className={styles.toast} role="status"><span>✦</span>{notice}<button onClick={() => setNotice("")} type="button" aria-label="Cerrar aviso">×</button></div>}
     </main>
   );
 }

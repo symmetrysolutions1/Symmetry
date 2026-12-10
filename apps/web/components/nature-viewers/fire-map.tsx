@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CALI_AOI } from "@/lib/nature-layers";
+import { ViewerAltitudeReadout } from "@/components/nature-viewers/viewer-altitude";
 import * as maplibreModule from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
@@ -378,6 +379,7 @@ export function FireMapViewer({ active }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [mapReady, setMapReady] = useState(false);
+  const [altitudeMap, setAltitudeMap] = useState<MapLibreMap | null>(null);
   const [latestLstDate, setLatestLstDate] = useState("");
   const hotspotFeaturesRef = useRef(hotspotFeatures);
   const layersRef = useRef(layers);
@@ -432,6 +434,7 @@ export function FireMapViewer({ active }: Props) {
         ), "top-left");
         map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
         mapRef.current = map;
+        setAltitudeMap(map);
 
         map.on("load", () => {
           map.addSource("aoi", {
@@ -761,7 +764,9 @@ export function FireMapViewer({ active }: Props) {
       <div className="ni-map-stage">
         <div className="ni-map-wrap" ref={containerRef} />
         <canvas className="ni-map-overlay" ref={overlayRef} aria-label="Focos térmicos y concentración relativa" />
+        <ViewerAltitudeReadout map={mapReady ? altitudeMap : null} />
       </div>
     </div>
   );
 }
+

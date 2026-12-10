@@ -2,19 +2,12 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { commercialPorts, copernicusServiceCentres, maritimeCorridors, type CommercialPort, type CopernicusServiceCentre } from "@/lib/eudr-maritime";
-import { loadMapLibre } from "@/components/nature-viewers/fire-map";
+import { loadMapLibre, type MapLibreMap } from "@/components/nature-viewers/fire-map";
+import { ViewerAltitudeReadout } from "@/components/nature-viewers/viewer-altitude";
 import styles from "./eudr-copernicus-map.module.css";
 
 type MapPoint = [number, number];
 const DEFAULT_MAP_VIEW = { center: [-36.6, 16] as MapPoint, zoom: 0.65 };
-type MapLibreMap = {
-  addControl(control: unknown, position?: string): void;
-  addSource(sourceId: string, source: unknown): void;
-  addLayer(layer: unknown): void;
-  once(event: string, listener: () => void): void;
-  flyTo(options: { center: MapPoint; zoom: number; duration: number }): void;
-  remove(): void;
-};
 type MapLibreMarker = { setLngLat(point: MapPoint): MapLibreMarker; addTo(map: MapLibreMap): MapLibreMarker; remove(): void };
 type MapLibreNamespace = {
   Map: new (options: Record<string, unknown>) => MapLibreMap;
@@ -54,6 +47,7 @@ function addPortMarker(maplibregl: MapLibreNamespace, map: MapLibreMap, port: Co
 export function EudrCopernicusMap() {
   const mapElement = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const [altitudeMap, setAltitudeMap] = useState<MapLibreMap | null>(null);
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState("");
   const [mapError, setMapError] = useState(false);
@@ -92,6 +86,7 @@ export function EudrCopernicusMap() {
           attributionControl: false,
         });
         instance = map;
+        setAltitudeMap(map);
         map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
         map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
         map.once("load", () => {
@@ -166,6 +161,7 @@ export function EudrCopernicusMap() {
   return (
     <div className={styles.frame}>
       <div ref={mapElement} className={styles.mapCanvas} role="application" aria-label="Mapa satelital global con centros regionales Copernicus y los quince puertos de contenedores líderes de América Latina y el Caribe" />
+      <ViewerAltitudeReadout map={altitudeMap} />
       <form className={styles.search} onSubmit={search} role="search">
         <label className={styles.searchLabel} htmlFor={`${listId}-query`}>BUSCAR CENTRO COPERNICUS</label>
         <div className={styles.searchRow}>
@@ -185,3 +181,4 @@ export function EudrCopernicusMap() {
     </div>
   );
 }
+
