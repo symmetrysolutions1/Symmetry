@@ -441,10 +441,7 @@ type ReliefRenderArgs = {
     fallbackMatrix: Float32Array;
     tileMercatorCoords: number[];
     clippingPlane: number[];
-    tileOrigin: number[];
-    tileOriginPosition: number[];
     projectionTransition: number;
-    clipAntimeridian: boolean;
   };
 };
 
@@ -497,6 +494,8 @@ function createDepartmentReliefLayer() {
   let outlineVertexCount = 0;
   let needsBuild = false;
   let buildRevision = 0;
+  let buildRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  let buildRetryCount = 0;
   const programs = new Map<string, WebGLProgram>();
   const snowCaps = [
     { longitude: -76.05, latitude: 2.9167, radiusKm: 1.1, minimumElevation: 4_900 }, // Nevado del Huila
@@ -753,6 +752,39 @@ function createDepartmentReliefLayer() {
     map.triggerRepaint();
   }
 
+  function refresh() {
+    if (!needsBuild || !featureGeometry || !map) return;
+    const polygons = featureGeometry.type === "Polygon" ? [featureGeometry.coordinates] : featureGeometry.coordinates;
+    const sample = polygons[0]?.[0]?.[0];
+    if (sample && map.queryTerrainElevation(sample as [number, number]) === null) {
+      // Department boundaries can load before the DEM tile at this zoom. Keep the
+      // selected feature queued until MapLibre can return real terrain elevations.
+      if (!buildRetryTimer && buildRetryCount < 40) {
+        buildRetryCount += 1;
+        buildRetryTimer = setTimeout(() => {
+          buildRetryTimer = null;
+          refresh();
+        }, 300);
+      }
+      return;
+    }
+    needsBuild = false;
+    const revision = buildRevision;
+    void rebuildMesh(revision).catch((error: unknown) => {
+      if (revision === buildRevision) {
+        needsBuild = true;
+        console.error("No se pudo preparar la malla de relieve", error);
+        if (!buildRetryTimer && buildRetryCount < 43) {
+          buildRetryCount += 1;
+          buildRetryTimer = setTimeout(() => {
+            buildRetryTimer = null;
+            refresh();
+          }, 600);
+        }
+      }
+    });
+  }
+
   return {
     id: "col-department-relief-3d",
     type: "custom" as const,
@@ -773,28 +805,26 @@ function createDepartmentReliefLayer() {
       if (outlineBuffer) gl.deleteBuffer(outlineBuffer);
       for (const program of programs.values()) gl.deleteProgram(program);
       programs.clear();
+      if (buildRetryTimer) clearTimeout(buildRetryTimer);
+      buildRetryTimer = null;
       map = null;
       glContext = null;
     },
     setFeature(geometry: unknown | null) {
       buildRevision += 1;
+      if (buildRetryTimer) clearTimeout(buildRetryTimer);
+      buildRetryTimer = null;
       featureGeometry = geometry as DepartmentPolygonGeometry | null;
       needsBuild = Boolean(featureGeometry);
+      buildRetryCount = 0;
       vertexCount = 0;
       indexCount = 0;
       wallVertexCount = 0;
       outlineVertexCount = 0;
       map?.triggerRepaint();
+      if (featureGeometry) requestAnimationFrame(refresh);
     },
-    refresh() {
-      if (needsBuild && featureGeometry) {
-        needsBuild = false;
-        const revision = buildRevision;
-        void rebuildMesh(revision).catch((error: unknown) => {
-          if (revision === buildRevision) console.error("No se pudo preparar la malla de relieve", error);
-        });
-      }
-    },
+    refresh,
     render(gl: WebGL2RenderingContext, args: ReliefRenderArgs) {
       if (!vertexCount || !indexCount || !wallVertexCount || !outlineVertexCount) return;
       let program: WebGLProgram;
@@ -810,10 +840,7 @@ function createDepartmentReliefLayer() {
       gl.uniformMatrix4fv(gl.getUniformLocation(program, "u_projection_matrix"), false, projection.mainMatrix);
       gl.uniform4f(gl.getUniformLocation(program, "u_projection_tile_mercator_coords"), ...projection.tileMercatorCoords as [number, number, number, number]);
       gl.uniform4f(gl.getUniformLocation(program, "u_projection_clipping_plane"), ...projection.clippingPlane as [number, number, number, number]);
-      gl.uniform4f(gl.getUniformLocation(program, "u_projection_tile_origin"), ...projection.tileOrigin as [number, number, number, number]);
-      gl.uniform2f(gl.getUniformLocation(program, "u_projection_tile_origin_position"), ...projection.tileOriginPosition as [number, number]);
       gl.uniform1f(gl.getUniformLocation(program, "u_projection_transition"), projection.projectionTransition);
-      gl.uniform1i(gl.getUniformLocation(program, "u_projection_clip_antimeridian"), projection.clipAntimeridian ? 1 : 0);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
       gl.depthMask(true);
