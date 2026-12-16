@@ -103,7 +103,7 @@ function geometryBounds(geometry: unknown): [[number, number], [number, number]]
 // Precomputed from Colombia's bounds (-81.7356,-4.2294 to -66.8485,13.3945),
 // a 448×448 grid, and a 64 px target cell; keep render-time zoom math out.
 const EXPLORE_MINIMUM_HEIGHT_METERS = 32_400;
-const LAND_MINIMUM_HEIGHT_METERS = 10;
+const LAND_MINIMUM_HEIGHT_METERS = 200;
 const EARTH_ROTATION_PERIOD_SECONDS = 360;
 // The display orbit periods were tuned against a 230-second Earth rotation.
 const SATELLITE_ORBIT_TIME_SCALE = 230 / EARTH_ROTATION_PERIOD_SECONDS;
@@ -1053,7 +1053,7 @@ function Globe({
           previousRotationAt = now;
         }
         const rotationSeconds = Math.max(0, (now - previousRotationAt) / 1000);
-        if (now - lastEarthInteractionAt.current >= 3000 && rotationSeconds >= 0.05) {
+        if (now - lastEarthInteractionAt.current >= 3000 && rotationSeconds > 0) {
           const rotationRate = 360 / EARTH_ROTATION_PERIOD_SECONDS;
           map.setCenter([center.lng + rotationRate * rotationSeconds, center.lat]);
           center = map.getCenter();

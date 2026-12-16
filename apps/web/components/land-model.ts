@@ -25,7 +25,7 @@ export const fertilizers = [
   { id: "potassium", name: "Potásico", use: "Apoya el vigor de la planta y el desarrollo del fruto.", effect: "Vigor reforzado" },
 ] as const;
 export type Fertilizer = (typeof fertilizers)[number]["id"];
-export type Farm = { id: string; name: string; center: Coordinate; improvements: string[]; relief?: FarmRelief; structures?: FarmStructure[] };
+export type Farm = { id: string; name: string; center: Coordinate; improvements: string[]; relief?: FarmRelief; structures?: FarmStructure[]; boundary?: Coordinate[] };
 export type Plot = {
   id: string;
   farmId: string;
@@ -48,7 +48,12 @@ const cellWidth = 100 / columns;
 const cellHeight = 100 / rows;
 
 export function createFarm(center: Coordinate, count: number, relief?: FarmRelief): Farm {
-  return { center, name: `Finca ${count + 1}`, id: crypto.randomUUID(), improvements: [], relief };
+  const farm = { center, name: `Finca ${count + 1}`, id: crypto.randomUUID(), improvements: [], relief };
+  return { ...farm, boundary: rectangle(farm, -halfSide, -halfSide, 100, 100) };
+}
+
+export function farmBoundary(farm: Farm): Coordinate[] {
+  return farm.boundary?.length === 4 ? farm.boundary : rectangle(farm, -halfSide, -halfSide, 100, 100);
 }
 
 function metersPerDegree(latitude: number): Coordinate {
@@ -115,8 +120,7 @@ export function farmPlacementFeatures(center: Coordinate, blocked: boolean): Fea
 }
 
 export function farmContainsPoint(farm: Farm, point: Coordinate) {
-  const [x, y] = toMeters(farm, point);
-  return Math.abs(x) <= halfSide && Math.abs(y) <= halfSide;
+  return inside(farmBoundary(farm), point);
 }
 
 export function farmStructureError(farm: Farm, point: Coordinate, plots: Plot[]) {
@@ -139,6 +143,15 @@ export function area(farm: Farm, points: Coordinate[]) {
     const [nextX, nextY] = local[(index + 1) % local.length];
     return sum + x * nextY - y * nextX;
   }, 0)) / 2;
+}
+
+export function resizeFarmBoundary(farm: Farm, targetArea: number): Coordinate[] {
+  const points = farmBoundary(farm);
+  const currentArea = area(farm, points);
+  if (!Number.isFinite(targetArea) || targetArea <= currentArea) return points;
+  const factor = Math.sqrt(targetArea / currentArea);
+  const center = points.reduce<Coordinate>((result, point) => [result[0] + point[0] / points.length, result[1] + point[1] / points.length], [0, 0]);
+  return points.map(([lng, lat]) => [center[0] + (lng - center[0]) * factor, center[1] + (lat - center[1]) * factor]);
 }
 
 export function resizePlot(farm: Farm, plot: Plot, target: number) {
@@ -232,10 +245,14 @@ function polygon(points: Coordinate[], kind: string): Feature<Polygon> {
   return { type: "Feature", properties: { kind }, geometry: { type: "Polygon", coordinates: [[...points, points[0]]] } };
 }
 
-export function landFeatures(land: Land, selected?: Plot, draft?: Coordinate[], harvestIds: string[] = []): FeatureCollection<Polygon | MultiLineString | LineString | Point> {
+export function landFeatures(land: Land, selected?: Plot, draft?: Coordinate[], harvestIds: string[] = [], farmDraft?: Coordinate[]): FeatureCollection<Polygon | MultiLineString | LineString | Point> {
   const features: FeatureCollection<Polygon | MultiLineString | LineString | Point>["features"] = [];
   for (const farm of land.farms) {
-    features.push(polygon(rectangle(farm, -50, -50, 100, 100), "farm"));
+    features.push(polygon(farmBoundary(farm), "farm"));
+  }
+  if (farmDraft?.length === 4) {
+    features.push(polygon(farmDraft, "farm-edit"));
+    farmDraft.forEach((point) => features.push({ type: "Feature", properties: { kind: "farm-vertex" }, geometry: { type: "Point", coordinates: point } }));
   }
   for (const plot of land.plots) {
     const kind = harvestIds.includes(plot.id) ? "harvest" : plot.crop && !plot.harvested ? "crop" : "plot";

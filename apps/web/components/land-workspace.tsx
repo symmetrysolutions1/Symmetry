@@ -7,8 +7,8 @@ import viewerStyles from "./game-console.module.css";
 import type { MapLibreMap as ViewerMap } from "@/components/nature-viewers/fire-map";
 import type { Map as MapLibre, MapMouseEvent } from "maplibre-gl";
 import {
-  area, createFarm, emptyLand, farmContainsPoint, farmPlacementFeatures, farmsOverlap, farmStructureError, FARM_PLACEMENT_HEIGHT,
-  fertilizers, findPlot, improvements, landFeatures, plotByNumber, resizePlot, validatePlot,
+  area, createFarm, emptyLand, farmBoundary, farmContainsPoint, farmPlacementFeatures, farmsOverlap, farmStructureError, FARM_PLACEMENT_HEIGHT,
+  fertilizers, findPlot, improvements, landFeatures, plotByNumber, resizeFarmBoundary, resizePlot, validatePlot,
   type Coordinate, type Land, type LivestockBuild, type Plot,
 } from "./land-model";
 import { createLandMapModels } from "./land-map-models";
@@ -24,7 +24,7 @@ const tools = [
   { id: "lot", name: "Lote" },
   { id: "plant", name: "Siembra" },
 ] as const;
-const panels = ["Billetera", "Fincas y lotes", "Agenda de notas", "Exportar mercados"] as const;
+const panels = ["Billetera", "Fincas y lotes", "Agenda de notas", "Exportar mercados", "Costos operativos"] as const;
 type Panel = (typeof panels)[number] | "Costos operativos" | "Compras y mejoras"
   | "Granja para animales" | "Iniciar nueva siembra" | "Cosechar siembra" | "Fertilizar";
 const panelModels: Record<(typeof panels)[number], string> = {
@@ -32,6 +32,7 @@ const panelModels: Record<(typeof panels)[number], string> = {
   "Fincas y lotes": "fincas-y-lotes",
   "Agenda de notas": "agenda-de-notas",
   "Exportar mercados": "exportar-mercados",
+  "Costos operativos": "costos-operativos",
 };
 const landModels = {
   farm: { image: "granja.png", width: 400, height: 250 },
@@ -85,12 +86,13 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   const [panel, setPanel] = useState<Panel | null>(null);
   const [farmId, setFarmId] = useState("");
   const [selected, setSelected] = useState<Plot>();
-  const [mode, setMode] = useState<"insert" | "build-animal" | "add-lot" | "vertex" | "harvest" | null>(null);
+  const [mode, setMode] = useState<"insert" | "build-animal" | "add-lot" | "vertex" | "farm-vertex" | "harvest" | null>(null);
   const [placementBlocked, setPlacementBlocked] = useState(false);
   const [placementStatus, setPlacementStatus] = useState("");
   const [animalBuild, setAnimalBuild] = useState<LivestockBuild | null>(null);
   const [vertex, setVertex] = useState(0);
   const [draft, setDraft] = useState<Coordinate[]>();
+  const [farmDraft, setFarmDraft] = useState<Coordinate[]>();
   const [size, setSize] = useState("");
   const [harvestIds, setHarvestIds] = useState<string[]>([]);
   const [note, setNote] = useState("");
@@ -192,6 +194,8 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       paint: { "line-color": ["match", ["get", "kind"], "selected", "#8edfff", ["draft", "harvest"], "#ffcb70", "#d1ec9c"], "line-width": 1.8 } });
     map.addLayer({ id: sourceId + "-vertices", type: "circle", source: sourceId, filter: ["==", ["get", "kind"], "vertex"],
       paint: { "circle-color": "#ffcb70", "circle-radius": 4, "circle-stroke-color": "#1b2227", "circle-stroke-width": 1 } });
+    map.addLayer({ id: sourceId + "-farm-vertices", type: "circle", source: sourceId, filter: ["==", ["get", "kind"], "farm-vertex"],
+      paint: { "circle-color": "#82d8ff", "circle-radius": 6, "circle-stroke-color": "#10222c", "circle-stroke-width": 1.5 } });
     map.addSource(placementSource, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     map.addLayer({ id: placementSource + "-fill", type: "fill", source: placementSource,
       paint: { "fill-color": ["case", ["==", ["get", "kind"], "blocked"], "#ff5c5c", "#ffb078"], "fill-opacity": .14 } });
@@ -201,8 +205,8 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   }, [map]);
 
   useEffect(() => {
-    map?.getSource(sourceId)?.setData?.(landFeatures(land, mode === "harvest" ? undefined : selected, draft, harvestIds));
-  }, [map, land, selected, draft, mode, harvestIds]);
+    map?.getSource(sourceId)?.setData?.(landFeatures(land, mode === "harvest" ? undefined : selected, draft, harvestIds, farmDraft));
+  }, [map, land, selected, draft, mode, harvestIds, farmDraft]);
 
   useEffect(() => {
     if (!map || !hasFarms) return;
@@ -302,6 +306,10 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     function handleClick({ lngLat, point: screenPoint }: MapMouseEvent) {
       const point: Coordinate = [lngLat.wrap().lng, lngLat.lat];
       if (mode === "insert" || mode === "build-animal") return;
+      if (mode === "farm-vertex" && farmDraft && farm) {
+        setFarmDraft((current) => (current ?? farmDraft).map((position, index) => index === vertex ? point : position));
+        return;
+      }
       if (mode === "vertex" && selected) {
         setDraft((current) => (current ?? selected.points).map((position, index) => index === vertex ? point : position));
         setMessage("Vértice movido. Guarda el contorno para aplicar el cambio.");
@@ -343,7 +351,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         setFarmId(hit.farmId);
         setSelected(undefined);
         setSize("");
-        setMessage((land.farms.find((item) => item.id === hit.farmId)?.name ?? "Finca") + " seleccionada.");
+        setMessage("");
         return;
       }
       const picked = hit?.plot ?? groundPlot ?? findPlot(land, point);
@@ -351,11 +359,11 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       setSelected(picked);
       setFarmId(picked.farmId);
       setSize("");
-      setMessage(picked.name + " seleccionado.");
+      setMessage("");
     }
     native.on("click", handleClick);
     return () => { native.off("click", handleClick); };
-  }, [map, loaded, land, farm, mode, selected, vertex, tool]);
+  }, [map, loaded, land, farm, farmDraft, mode, selected, vertex, tool]);
 
   function setPlot(plot: Plot, operation?: { name: string; cost: number }) {
     const movement = operation && { id: crypto.randomUUID(), farmId: plot.farmId, concept: operation.name, amount: -operation.cost };
@@ -411,6 +419,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     setSelected(undefined);
     setMode(null);
     setDraft(undefined);
+    setFarmDraft(undefined);
     setHarvestIds([]);
   }
 
@@ -437,12 +446,56 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     const { zoom } = native.calculateCameraOptionsFromTo(center, FARM_PLACEMENT_HEIGHT, center, 0);
     setTool(null);
     setDraft(undefined);
+    setFarmDraft(undefined);
     setPlacementBlocked(false);
     setPlacementStatus("");
     setMode("insert");
     setMessage("");
     onCloseMenu();
     native.easeTo({ center, pitch: 0, zoom, duration: 650 });
+  }
+
+  function startFarmEdit() {
+    const target = farm ?? land.farms[0];
+    if (!target || !map) {
+      setMessage("Añade una finca para poder modificarla.");
+      return;
+    }
+    setFarmId(target.id);
+    setSelected(undefined);
+    setSize("");
+    setFarmDraft(farmBoundary(target));
+    setVertex(0);
+    setMode("farm-vertex");
+    setTool("farm");
+    setMessage("Elige un vértice y toca su nueva ubicación en el mapa.");
+    onCloseMenu();
+    map.flyTo({ center: target.center, zoom: 17.7, pitch: 25, duration: 650 });
+  }
+
+  function saveFarmBoundary() {
+    if (!farm || !farmDraft || farmDraft.length !== 4) return;
+    setLand((current) => ({ ...current, farms: current.farms.map((item) => item.id === farm.id ? { ...item, boundary: farmDraft } : item) }));
+    setFarmDraft(undefined);
+    setMode(null);
+    setMessage("Contorno de finca guardado.");
+  }
+
+  function expandFarm() {
+    if (!farm || !size) return;
+    const targetArea = Number(size);
+    if (!Number.isFinite(targetArea) || targetArea <= area(farm, farmBoundary(farm))) {
+      setMessage("Indica un área mayor que la actual.");
+      return;
+    }
+    const boundary = resizeFarmBoundary(farm, targetArea);
+    const expanded = { ...farm, boundary };
+    if (land.plots.some((plot) => plot.farmId === farm.id && plot.points.some((point) => !farmContainsPoint(expanded, point)))) {
+      setMessage("La ampliación debe contener todos los lotes existentes.");
+      return;
+    }
+    setFarmDraft(boundary);
+    setMessage("Revisa el nuevo contorno y guarda el cambio.");
   }
 
   function confirmFarmPlacement() {
@@ -483,16 +536,17 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   }
 
   function startNewPlot() {
-    const target = farm ?? (land.farms.length === 1 ? land.farms[0] : undefined);
+    const target = farm ?? land.farms[0];
     setMode("add-lot");
     setSelected(undefined);
     setDraft(undefined);
     if (target) {
       setFarmId(target.id);
       map?.flyTo({ center: target.center, zoom: 17.7, pitch: 25, duration: 650 });
-      setMessage("Marca al menos tres vértices dentro de " + target.name + ".");
+      setMessage("Marca al menos tres vértices dentro de la finca.");
     } else {
-      setMessage("Selecciona la finca donde quieres añadir el lote.");
+      setMode(null);
+      setMessage("Añade una finca antes de crear lotes.");
     }
   }
 
@@ -509,7 +563,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     setSize("");
     setDraft(undefined);
     setMode(null);
-    setMessage(plot.name + " añadido.");
+    setMessage("Lote añadido.");
   }
 
   function setPlotSize(enlarge: boolean) {
@@ -526,6 +580,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     setTool(tool === next ? null : next);
     setMode(null);
     setDraft(undefined);
+    setFarmDraft(undefined);
     setHarvestIds([]);
     setMessage("");
     onCloseMenu();
@@ -587,10 +642,22 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
 
     {tool && <section ref={submenu} className={[viewerStyles.quickMenu, viewerStyles.quickMenuSatellites, styles.submenu].join(" ")} aria-label={tools.find((item) => item.id === tool)?.name}>
       {tool === "farm" && <>
-        <LandAction model="insertar-finca" disabled={!map || !loaded} onClick={startFarmPlacement}>Insertar finca</LandAction>
-        <LandAction model="costos-operativos" onClick={() => openPanel("Costos operativos")}>Costos operativos</LandAction>
+        <LandAction model="insertar-finca" disabled={!map || !loaded} onClick={startFarmPlacement}>Añadir finca</LandAction>
+        <LandAction model="ajustar-vertices" disabled={!hasFarms} aria-expanded={mode === "farm-vertex"} onClick={startFarmEdit}>Modificar finca</LandAction>
         <LandAction model="mejoras-innovaciones" onClick={() => openPanel("Compras y mejoras")}>Compras y mejoras</LandAction>
         <LandAction model="granja-animales" disabled={!hasFarms} onClick={() => openPanel("Granja para animales")}>Granja para animales</LandAction>
+        {mode === "farm-vertex" && farmDraft && farm && <>
+          <label>Vértice de la finca <select value={vertex} onChange={(event) => setVertex(Number(event.target.value))}>
+            {farmDraft.map((_, index) => <option key={index} value={index}>{index + 1}</option>)}
+          </select></label>
+          <p>Toca el mapa para mover el vértice elegido.</p>
+          <label>Ampliar área en m² <input type="number" min="10001" value={size} onChange={(event) => setSize(event.target.value)} /></label>
+          <div className={styles.group}>
+            <LandAction model="ampliar-lote" onClick={expandFarm}>Ampliar finca</LandAction>
+            <LandAction model="guardar-vertices" onClick={saveFarmBoundary}>Guardar finca</LandAction>
+          </div>
+          <LandAction model="cancelar-accion" onClick={() => { setFarmDraft(undefined); setSize(""); setMode(null); setMessage(""); }}>Cancelar cambios</LandAction>
+        </>}
       </>}
       {tool === "lot" && <>
         <LandAction model="anadir-lote" disabled={!map || !hasFarms} aria-expanded={mode === "add-lot"} onClick={startNewPlot}>Añadir lote</LandAction>
@@ -608,25 +675,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
             { name: "Preparación del lote", cost: costs.prepare });
           setMessage("Lote arado y listo para siembra.");
         }}>Arar y preparar lote</LandAction>
-        {farm && <form onSubmit={(event) => {
-          event.preventDefault();
-          const value = Number(new FormData(event.currentTarget).get("land-plot-number"));
-          const plot = plotByNumber(land, farm, value);
-          if (!plot) {
-            setMessage("Ese número de lote está ocupado por un contorno ampliado.");
-            return;
-          }
-          setMode(null);
-          setDraft(undefined);
-          setSelected(plot);
-          setMessage(plot.name + " seleccionado.");
-        }}>
-          <label>Número de lote <input name="land-plot-number" type="number" min="1" max="1000" required /></label>
-          <LandAction model="seleccionar-lote" type="submit">Seleccionar lote</LandAction>
-        </form>}
         {selected && farm && <>
-          <p>{selected.name} · {number.format(area(farm, selected.points))} m²</p>
-          <p>{selected.harvested ? "Cosechado" : selected.crop ? "Sembrado · " + selected.crop : selected.prepared ? "Preparado para siembra" : "Pendiente de preparar"}</p>
           <label>Área del lote en m² <input type="number" min="1" max="10000" value={size} onChange={(event) => setSize(event.target.value)} /></label>
           <div className={styles.group}><LandAction model="definir-tamano" onClick={() => setPlotSize(false)}>Definir tamaño</LandAction><LandAction model="ampliar-lote" onClick={() => setPlotSize(true)}>Ampliar lote</LandAction></div>
           {mode === "vertex" ? <>
