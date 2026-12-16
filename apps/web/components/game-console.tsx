@@ -1,16 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { loadMapLibre, type MapLibreMap } from "@/components/nature-viewers/fire-map";
+import { LandWorkspace } from "./land-workspace";
+import { FARM_PLACEMENT_HEIGHT } from "./land-model";
+import { addLandGeography, setLandGeographyLabels } from "./land-geography";
 import { ViewerAltitudeReadout } from "@/components/nature-viewers/viewer-altitude";
+import { addPlaceLabels, setPlaceLabelsVisibility } from "./explore-place-labels";
 import styles from "./game-console.module.css";
 
 type SatelliteId = "terra" | "noaa20" | "sentinel2" | "sentinel1" | "noaa21" | "aqua" | "suomiNpp" | "goes19" | "gpmCore";
 type Screen = "orbit" | "satellite" | "farm";
-type FarmTool = "farm" | "lot" | "plant" | "harvest" | null;
+type GlobeCenterRequest = { kind: "global" } | { kind: "gps"; coordinates: [number, number] };
 type MissionStep = "plant" | "grow" | "harvest" | "pack" | "sail" | "arrive";
 type FarmLot = { name: string; destination: string; coordinates?: [number, number][] };
 export type CountrySelection = { name: string; code?: string; coordinates: [number, number] };
@@ -29,6 +33,11 @@ type EarthMap = Omit<MapLibreMap, "on"> & {
   on(event: "dragstart" | "drag" | "touchstart" | "touchmove" | "wheel" | "dblclick", listener: () => void): void;
   queryRenderedFeatures(point: { x: number; y: number }, options: { layers: string[] }): EarthRenderedFeature[];
   setProjection(projection: { type: "globe" | "mercator" }): void;
+  setCenter(center: [number, number]): void;
+  setMaxZoom(zoom: number): void;
+  getMaxZoom(): number;
+  getPitch(): number;
+  calculateCameraOptionsFromTo(from: { lng: number; lat: number }, fromAltitude: number, to: { lng: number; lat: number }, toAltitude: number): { zoom?: number };
   setLayoutProperty(id: string, property: string, value: unknown): void;
   setFilter(id: string, filter: unknown): void;
   easeTo(options: { pitch: number; duration: number; center?: [number, number]; zoom?: number }): void;
@@ -39,7 +48,32 @@ type EarthMap = Omit<MapLibreMap, "on"> & {
   queryTerrainElevation(coordinates: [number, number]): number | null;
   triggerRepaint(): void;
 };
-type FarmMap = Omit<MapLibreMap, "on"> & { on(event: "click", listener: (event: { lngLat: { lng: number; lat: number } }) => void): void };
+
+function zoomAtMinimumExploreHeight(map: EarthMap, minimumHeight = EXPLORE_MINIMUM_HEIGHT_METERS) {
+  const location = map.getCenter();
+  const pitch = map.getPitch() * Math.PI / 180;
+  const distance = minimumHeight / Math.cos(pitch);
+  const { zoom } = map.calculateCameraOptionsFromTo(location, distance, location, 0);
+  return zoom;
+}
+
+function updateExploreZoomLimit(map: EarthMap, minimumHeight = EXPLORE_MINIMUM_HEIGHT_METERS) {
+  const limit = zoomAtMinimumExploreHeight(map, minimumHeight);
+  if (typeof limit === "number" && Number.isFinite(limit) && Math.abs(map.getMaxZoom() - limit) > .00001) {
+    map.setMaxZoom(limit);
+  }
+}
+
+function exploreCameraHeight(map: MapLibreMap, minimumHeight = EXPLORE_MINIMUM_HEIGHT_METERS) {
+  const closestZoom = zoomAtMinimumExploreHeight(map as EarthMap, minimumHeight);
+  return typeof closestZoom === "number" && Number.isFinite(closestZoom)
+    ? minimumHeight * 2 ** (closestZoom - map.getZoom())
+    : undefined;
+}
+
+function landCameraHeight(map: MapLibreMap) {
+  return exploreCameraHeight(map, LAND_MINIMUM_HEIGHT_METERS);
+}
 
 function setDepartmentHighlight(map: EarthMap, name?: string) {
   const filter = name
@@ -68,7 +102,12 @@ function geometryBounds(geometry: unknown): [[number, number], [number, number]]
 
 // Precomputed from Colombia's bounds (-81.7356,-4.2294 to -66.8485,13.3945),
 // a 448×448 grid, and a 64 px target cell; keep render-time zoom math out.
-const WORLD_MAX_ZOOM = 7.5;
+const EXPLORE_MINIMUM_HEIGHT_METERS = 32_400;
+const LAND_MINIMUM_HEIGHT_METERS = 200;
+const EARTH_ROTATION_PERIOD_SECONDS = 360;
+// The display orbit periods were tuned against a 230-second Earth rotation.
+const SATELLITE_ORBIT_TIME_SCALE = 230 / EARTH_ROTATION_PERIOD_SECONDS;
+const WORLD_IMAGERY_TILES = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
 
 type Satellite = {
   id: SatelliteId;
@@ -97,7 +136,7 @@ const satellites: Satellite[] = [
     agency: "NASA",
     sensor: "MODIS",
     purpose: "Alerta de riesgo de fuego",
-    detail: "Detecta anomalías térmicas para revisar posibles focos de fuego a escala regional. La señal sirve como alerta y requiere corroboración con otras fuentes.",
+    detail: "Detecta focos térmicos regionales. Verifica las alertas de fuego con otras fuentes.",
     color: "#f05252",
     altitude: "705 km",
     tag: "FIRE RISK ALERT · MODIS",
@@ -116,7 +155,7 @@ const satellites: Satellite[] = [
     agency: "NOAA · NASA",
     sensor: "VIIRS",
     purpose: "Alerta de riesgo de fuego",
-    detail: "VIIRS identifica señales térmicas de fuego sobre la órbita JPSS‑1. Úsala para detectar eventos de gran escala y decidir dónde hace falta verificar.",
+    detail: "VIIRS detecta focos térmicos regionales en la órbita JPSS‑1 para orientar la revisión.",
     color: "#f05252",
     altitude: "824 km",
     tag: "FIRE RISK ALERT · JPSS‑1",
@@ -135,7 +174,7 @@ const satellites: Satellite[] = [
     agency: "ESA · Copernicus",
     sensor: "MSI · multiespectral",
     purpose: "Alerta de cambios en el bosque",
-    detail: "Compara la vegetación del lote a lo largo del tiempo y ayuda a identificar cambios en la cobertura. Esta señal es orientativa y requiere revisión en terreno.",
+    detail: "Compara la vegetación en el tiempo y señala cambios de cobertura para verificar en campo.",
     color: "#62c783",
     altitude: "786 km",
     tag: "DEFORESTATION LINES · MSI",
@@ -154,7 +193,7 @@ const satellites: Satellite[] = [
     agency: "ESA · Copernicus",
     sensor: "Radar SAR",
     purpose: "Observa el flujo de agua terrestre",
-    detail: "El radar SAR registra la superficie de día o de noche y puede observar aunque haya nubosidad. Sus cambios ayudan a revisar inundaciones y dinámicas de agua.",
+    detail: "SAR observa inundaciones y cambios de agua de día, de noche y bajo nubes.",
     color: "#54b9ef",
     altitude: "693 km",
     tag: "WATER FLOW TERRESTRE · SAR",
@@ -173,7 +212,7 @@ const satellites: Satellite[] = [
     agency: "NOAA · NASA",
     sensor: "VIIRS",
     purpose: "Alerta de riesgo de fuego",
-    detail: "El instrumento VIIRS de JPSS‑2 registra focos térmicos para monitoreo regional. La detección es una señal de atención, no una conclusión automática sobre un predio.",
+    detail: "VIIRS registra focos térmicos regionales que sirven como alerta para verificar en campo.",
     color: "#f05252",
     altitude: "824 km",
     tag: "FIRE RISK ALERT · JPSS‑2",
@@ -192,7 +231,7 @@ const satellites: Satellite[] = [
     agency: "NASA",
     sensor: "MODIS",
     purpose: "Alerta de riesgo de fuego",
-    detail: "MODIS en Aqua aporta observaciones térmicas durante el pase vespertino para seguir señales de fuego y cambios regionales.",
+    detail: "MODIS observa señales de fuego y cambios regionales durante el pase vespertino.",
     color: "#f05252",
     altitude: "705 km",
     tag: "FIRE RISK ALERT · MODIS",
@@ -211,7 +250,7 @@ const satellites: Satellite[] = [
     agency: "NOAA · NASA",
     sensor: "VIIRS",
     purpose: "Alerta de riesgo de fuego",
-    detail: "Suomi‑NPP lleva VIIRS para observar focos térmicos y cambios de gran escala, como parte de la serie de monitoreo polar.",
+    detail: "VIIRS monitorea focos térmicos y cambios regionales desde una órbita polar.",
     color: "#f05252",
     altitude: "824 km",
     tag: "FIRE RISK ALERT · VIIRS",
@@ -230,7 +269,7 @@ const satellites: Satellite[] = [
     agency: "NOAA · NASA",
     sensor: "ABI · infrarrojo y visible",
     purpose: "Monitorea el riesgo de fuego en tiempo casi real",
-    detail: "Desde la posición geoestacionaria sobre 75,2° O, ABI observa cambios rápidos en las Américas y aporta contexto para monitorear incendios.",
+    detail: "Desde 75,2° O, ABI sigue cambios rápidos en las Américas para monitorear incendios.",
     color: "#f05252",
     altitude: "35.786 km",
     tag: "FIRE RISK ALERT · ABI",
@@ -249,7 +288,7 @@ const satellites: Satellite[] = [
     agency: "JAXA · NASA",
     sensor: "DPR · GMI",
     purpose: "Observa el flujo de agua atmosférico",
-    detail: "El observatorio GPM combina radar y microondas para estudiar precipitación y dinámica del agua en la atmósfera.",
+    detail: "Combina radar y microondas para estudiar la precipitación y el agua atmosférica.",
     color: "#54b9ef",
     altitude: "407 km",
     tag: "WATER FLOW ATMOSFÉRICO · DPR / GMI",
@@ -380,10 +419,24 @@ function voyagePoints(ship: [number, number], destination: string): PointFeature
   };
 }
 
-function SatelliteArt({ id, large = false }: { id: SatelliteId; large?: boolean }) {
-  const satellite = satellites.find((item) => item.id === id);
+const satelliteModel: Record<SatelliteId, string> = {
+  terra: "terra",
+  noaa20: "noaa-20",
+  sentinel2: "sentinel-2",
+  sentinel1: "sentinel-1",
+  noaa21: "noaa-21",
+  aqua: "aqua",
+  suomiNpp: "suomi-npp",
+  goes19: "goes-19",
+  gpmCore: "gpm-core",
+};
+
+const satelliteModelsPath = "/satellites/models";
+const focusedOrbitSpeed = 0.06;
+
+function OrbitSatelliteArt({ accent }: { accent: string }) {
   return (
-    <svg className={`${styles.satelliteArt} ${large ? styles.satelliteArtLarge : ""}`} viewBox="0 0 180 130" role="img" aria-label={`Ilustración de ${satellite?.name}`} style={{ color: satellite?.color ?? "#d9ff64" }}>
+    <svg viewBox="0 0 180 130" aria-hidden="true">
       <g transform="rotate(-25 90 65)" strokeLinecap="round" strokeLinejoin="round">
         <path d="M66 60H31m83 0h35" fill="none" stroke="#b9c6c7" strokeWidth="3" />
         <path d="M14 39h50v42H14z" fill="#10253a" stroke="#91a8b5" strokeWidth="2" />
@@ -397,12 +450,16 @@ function SatelliteArt({ id, large = false }: { id: SatelliteId; large?: boolean 
         <path d="m72 51 8-3v22l-8 3z" fill="#71828a" stroke="#dce2da" strokeWidth="1" />
         <path d="M88 41V29m0 0-7-7m7 7 7-7" fill="none" stroke="#d8d6c9" strokeWidth="2" />
         <path d="M82 88v11m12-14v14" fill="none" stroke="#d4c6a6" strokeWidth="2" />
-        <circle cx="88" cy="27" r="3.5" fill={satellite?.color ?? "#d9ff64"} stroke="#f4eee0" strokeWidth="1.2" />
-        <circle cx="88" cy="64" r="3" fill={satellite?.color ?? "#d9ff64"} stroke="#fff2d2" strokeWidth="1" />
+        <circle cx="88" cy="27" r="3.5" fill={accent} stroke="#f4eee0" strokeWidth="1.2" />
+        <circle cx="88" cy="64" r="3" fill={accent} stroke="#fff2d2" strokeWidth="1" />
       </g>
       <path d="M25 36h29m95 48h18" stroke="#f6ecd2" strokeWidth="1" opacity=".65" />
     </svg>
   );
+}
+
+function SatelliteArt({ id }: { id: SatelliteId }) {
+  return <Image className={styles.satelliteArt} src={`${satelliteModelsPath}/${satelliteModel[id]}.png`} width={400} height={250} alt="" unoptimized />;
 }
 
 const countryGeoJsonUrl = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson";
@@ -893,6 +950,15 @@ function createDepartmentReliefLayer() {
   };
 }
 
+function MapZoomControls({ onZoomIn, onZoomOut }: { onZoomIn: () => void; onZoomOut: () => void }) {
+  return (
+    <div className={styles.globeTools} role="group" aria-label="Controles de zoom">
+      <button type="button" onClick={onZoomOut} aria-label="Alejar el mapa">−</button>
+      <button type="button" onClick={onZoomIn} aria-label="Acercar el mapa">+</button>
+    </div>
+  );
+}
+
 function Globe({
   selectedCountry,
   onCountrySelect,
@@ -903,10 +969,10 @@ function Globe({
   selectedSatelliteId,
   onSatelliteSelect,
   centerRequest,
-  gpsCoordinates,
+  onReturnToGlobe,
   hillshadeVisible,
-  notice,
-  onNoticeClear,
+  placeLabelsVisible,
+  onAltitudeMapChange,
 }: {
   selectedCountry: CountrySelection | null;
   onCountrySelect: (country: CountrySelection | null) => void;
@@ -916,21 +982,21 @@ function Globe({
   onDepartmentSelect: (department: DepartmentSelection | null) => void;
   selectedSatelliteId: SatelliteId | null;
   onSatelliteSelect: (id: SatelliteId) => void;
-  centerRequest: number;
-  gpsCoordinates: [number, number] | null;
+  centerRequest: GlobeCenterRequest | null;
+  onReturnToGlobe: () => void;
   hillshadeVisible: boolean;
-  notice: string;
-  onNoticeClear: () => void;
+  placeLabelsVisible: boolean;
+  onAltitudeMapChange: (map: MapLibreMap | null) => void;
 }) {
   const mapElement = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const satelliteButtons = useRef<Partial<Record<SatelliteId, HTMLButtonElement>>>({});
   const departmentReliefLayerRef = useRef<ReturnType<typeof createDepartmentReliefLayer> | null>(null);
-  const orbitStartedAt = useRef<number | null>(null);
+  const orbitElapsed = useRef(0);
+  const orbitRotationResumesAt = useRef(0);
   const followSatelliteAfter = useRef<number | null>(null);
   const lastEarthInteractionAt = useRef(0);
   const [mapReady, setMapReady] = useState(false);
-  const [altitudeMap, setAltitudeMap] = useState<MapLibreMap | null>(null);
   const [zoomLevel, setZoomLevel] = useState(1.2);
   const [mapMode, setMapMode] = useState(false);
   const latestCountrySelect = useRef(onCountrySelect);
@@ -939,6 +1005,12 @@ function Globe({
   const latestSelectedDepartment = useRef(selectedDepartment);
   const latestMapModeChange = useRef(onMapModeChange);
   const lastMapMode = useRef(false);
+  const latestPlaceLabelsVisible = useRef(placeLabelsVisible);
+
+  useEffect(() => {
+    latestPlaceLabelsVisible.current = placeLabelsVisible;
+    if (mapRef.current) setPlaceLabelsVisibility(mapRef.current, placeLabelsVisible);
+  }, [placeLabelsVisible]);
 
   useEffect(() => {
     latestCountrySelect.current = onCountrySelect;
@@ -952,31 +1024,38 @@ function Globe({
     const map = mapRef.current as EarthMap | null;
     if (!map || !mapReady) return;
     let frame = 0;
-    let previousRotationAt = performance.now();
-    if (orbitStartedAt.current === null) orbitStartedAt.current = performance.now();
+    let previousFrameAt = performance.now();
+    let previousRotationAt = previousFrameAt;
+    let lastTrackingAt = previousFrameAt;
+    const selectedSatellite = satellites.find((satellite) => satellite.id === selectedSatelliteId);
     const animateSatellites = (now: number) => {
+      // Integrate the speed so focusing and returning never jump along the orbit.
+      const frameSeconds = Math.max(0, Math.min((now - previousFrameAt) / 1000, 0.12));
+      orbitElapsed.current += frameSeconds * SATELLITE_ORBIT_TIME_SCALE * (selectedSatellite ? focusedOrbitSpeed : 1);
+      previousFrameAt = now;
+      const elapsed = orbitElapsed.current;
+      if (selectedSatellite) {
+        if (followSatelliteAfter.current !== null && now >= followSatelliteAfter.current && now - lastTrackingAt >= 80) {
+          map.setCenter(satellitePosition(selectedSatellite, elapsed));
+          lastTrackingAt = now;
+        }
+        frame = requestAnimationFrame(animateSatellites);
+        return;
+      }
       let center = map.getCenter();
       const zoom = map.getZoom();
       const width = map.getContainer().clientWidth;
       const height = map.getContainer().clientHeight;
-      const elapsed = (now - (orbitStartedAt.current ?? now)) / 1000;
-      const selectedSatellite = satellites.find((satellite) => satellite.id === selectedSatelliteId);
-      if (selectedSatellite && followSatelliteAfter.current !== null && now >= followSatelliteAfter.current) {
-        const trackingMap = map as unknown as EarthMap & { setCenter: (center: [number, number]) => void };
-        trackingMap.setCenter(satellitePosition(selectedSatellite, elapsed));
-        center = map.getCenter();
-      }
       // Spin the Earth gently while the orbital view is visible. Applying the
       // longitude drift to the current camera center keeps user drags additive.
-      if (zoom < 3.15 && !selectedSatelliteId) {
+      if (zoom < 3.15 && now >= orbitRotationResumesAt.current) {
         if (now - lastEarthInteractionAt.current < 3000) {
           previousRotationAt = now;
         }
         const rotationSeconds = Math.max(0, (now - previousRotationAt) / 1000);
-        if (now - lastEarthInteractionAt.current >= 3000 && rotationSeconds >= 0.05) {
-          const rotatingMap = map as unknown as EarthMap & { setCenter: (center: [number, number]) => void };
-          const rotationRate = 360 / 112; // 360° every 112 seconds
-          rotatingMap.setCenter([center.lng + rotationRate * rotationSeconds, center.lat]);
+        if (now - lastEarthInteractionAt.current >= 3000 && rotationSeconds > 0) {
+          const rotationRate = 360 / EARTH_ROTATION_PERIOD_SECONDS;
+          map.setCenter([center.lng + rotationRate * rotationSeconds, center.lat]);
           center = map.getCenter();
           previousRotationAt = now;
         }
@@ -991,13 +1070,13 @@ function Globe({
         const point = map.project(position);
         const inViewport = point.x >= -64 && point.x <= width + 64 && point.y >= -64 && point.y <= height + 64;
         const frontFacing = zoom > 2.6 || isOnVisibleHemisphere(position, center);
-        const visibleByZoom = zoom < 2.65 || selectedSatelliteId === satellite.id;
+        const visible = inViewport && frontFacing && zoom < 2.65;
         button.style.left = `${point.x}px`;
         button.style.top = `${point.y}px`;
-        button.style.opacity = inViewport && frontFacing && visibleByZoom ? "1" : "0";
-        button.style.pointerEvents = inViewport && frontFacing && visibleByZoom ? "auto" : "none";
-        button.tabIndex = inViewport && frontFacing && visibleByZoom ? 0 : -1;
-        button.setAttribute("aria-hidden", inViewport && frontFacing && visibleByZoom ? "false" : "true");
+        button.style.opacity = visible ? "1" : "0";
+        button.style.pointerEvents = visible ? "auto" : "none";
+        button.tabIndex = visible ? 0 : -1;
+        button.setAttribute("aria-hidden", visible ? "false" : "true");
       }
       frame = requestAnimationFrame(animateSatellites);
     };
@@ -1012,13 +1091,15 @@ function Globe({
     if (selectedSatelliteId) {
       const satellite = satellites.find((item) => item.id === selectedSatelliteId);
       if (satellite) {
-        const position = satellitePosition(satellite, (performance.now() - (orbitStartedAt.current ?? performance.now())) / 1000);
+        const position = satellitePosition(satellite, orbitElapsed.current);
         followSatelliteAfter.current = performance.now() + 1500;
         map.flyTo({ center: position, zoom: 2.85, duration: 1450, pitch: 8 });
       }
     } else if (previousSatellite.current) {
       followSatelliteAfter.current = null;
-      map.flyTo({ center: [-73.7, 4.2], zoom: 1.2, duration: 1150, pitch: 0 });
+      const returnDuration = 1150;
+      orbitRotationResumesAt.current = performance.now() + returnDuration;
+      map.flyTo({ center: [-73.7, 4.2], zoom: 1.2, duration: returnDuration, pitch: 0 });
     }
     previousSatellite.current = selectedSatelliteId;
   }, [mapReady, selectedSatelliteId]);
@@ -1036,17 +1117,29 @@ function Globe({
           projection: { type: "globe" },
           style: {
             version: 8,
-            sources: { "earth-imagery": { type: "raster", tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"], tileSize: 256, maxzoom: 18, attribution: "Tiles © Esri, Maxar, Earthstar Geographics, and the GIS User Community" } },
-            layers: [{ id: "earth-imagery", type: "raster", source: "earth-imagery" }],
+            glyphs: `${window.location.origin}/fonts/server-map/{fontstack}/{range}.pbf`,
+            sources: {
+              "earth-imagery": { type: "raster", tiles: [WORLD_IMAGERY_TILES], tileSize: 256, maxzoom: 18, attribution: "Tiles © Esri, Maxar, Earthstar Geographics, and the GIS User Community" },
+              "earth-imagery-detail": { type: "raster", tiles: [WORLD_IMAGERY_TILES + "?blankTile=false"], tileSize: 256, minzoom: 19, maxzoom: 20 },
+            },
+            layers: [
+              { id: "earth-imagery", type: "raster", source: "earth-imagery" },
+              { id: "earth-imagery-detail", type: "raster", source: "earth-imagery-detail", minzoom: 18.5 },
+            ],
           },
-          center: selectedCountry?.coordinates ?? [-73.7, 4.2], zoom: selectedCountry?.name.toLowerCase() === "colombia" ? 5.15 : selectedCountry ? 3.3 : 1.2, minZoom: 0.8, maxZoom: WORLD_MAX_ZOOM, renderWorldCopies: false, attributionControl: false,
+          center: selectedCountry?.coordinates ?? [-73.7, 4.2], zoom: selectedCountry?.name.toLowerCase() === "colombia" ? 5.15 : selectedCountry ? 3.3 : 1.2, minZoom: 0.8, renderWorldCopies: false, attributionControl: false,
           dragRotate: true, touchZoomRotate: true, touchPitch: false,
         });
         mapRef.current = map;
-        setAltitudeMap(map);
+        onAltitudeMapChange(map);
         setMapReady(true);
         const noteEarthInteraction = () => { lastEarthInteractionAt.current = performance.now(); };
         const interactionMap = map as unknown as EarthMap;
+        const updateGlobeZoomLimit = () => updateExploreZoomLimit(interactionMap);
+        updateGlobeZoomLimit();
+        map.on("moveend", updateGlobeZoomLimit);
+        map.on("resize", updateGlobeZoomLimit);
+        map.on("pitchend", updateGlobeZoomLimit);
         const syncCountryAtCamera = () => {
           if (!map || cancelled || !map.getLayer("earth-country-hit")) return;
           const globeMap = map as unknown as EarthMap;
@@ -1117,6 +1210,7 @@ function Globe({
           const departmentReliefLayer = createDepartmentReliefLayer();
           departmentReliefLayerRef.current = departmentReliefLayer;
           map.addLayer(departmentReliefLayer);
+          addPlaceLabels(map, latestPlaceLabelsVisible.current);
           (map as EarthMap).on("idle", () => {
             syncCountryAtCamera();
             departmentReliefLayer.refresh();
@@ -1148,7 +1242,7 @@ function Globe({
                   const compact = window.innerWidth <= 620;
                   globeMap.fitBounds(bounds, {
                     padding: { top: 128, right: 100, bottom: compact ? 180 : 210, left: 100 },
-                    maxZoom: 7.2,
+                    maxZoom: globeMap.getMaxZoom(),
                     pitch: 55,
                     duration: 1150,
                   });
@@ -1195,14 +1289,16 @@ function Globe({
       mapRef.current = null;
       departmentReliefLayerRef.current = null;
       setMapReady(false);
+      onAltitudeMapChange(null);
       latestMapModeChange.current(false);
     };
-  }, []);
+  }, [onAltitudeMapChange]);
 
   useEffect(() => {
     if (!mapReady || !mapRef.current?.getLayer("col-departments-hit")) return;
     const departmentVisibility = mapMode && selectedCountry?.name.toLowerCase() === "colombia" ? "visible" : "none";
     const selectedVisibility = selectedDepartment ? "visible" : "none";
+    if (!selectedDepartment) departmentReliefLayerRef.current?.setFeature(null);
     for (const id of ["col-departments-hit", "col-departments-outline"]) {
       (mapRef.current as EarthMap).setLayoutProperty(id, "visibility", departmentVisibility);
     }
@@ -1217,31 +1313,23 @@ function Globe({
   }, [mapReady, hillshadeVisible]);
 
   useEffect(() => {
-    if (!centerRequest) return;
     const map = mapRef.current as EarthMap | null;
-    if (!map) return;
-    const center = gpsCoordinates ?? selectedDepartment?.coordinates ?? selectedCountry?.coordinates ?? [-73.7, 4.2] as [number, number];
-    const zoom = gpsCoordinates ? 5.6 : selectedDepartment ? 6.2 : selectedCountry ? 3.3 : 1.2;
-    map.flyTo({ center, zoom, pitch: selectedDepartment ? 55 : 0, duration: 900 });
-  }, [centerRequest, gpsCoordinates, selectedDepartment, selectedCountry]);
+    if (!map || !mapReady || !centerRequest) return;
+    lastEarthInteractionAt.current = performance.now();
+    if (map.getLayer("col-department-selected-fill")) setDepartmentHighlight(map);
+    departmentReliefLayerRef.current?.setFeature(null);
+    if (centerRequest.kind === "gps") {
+      map.flyTo({ center: centerRequest.coordinates, zoom: 5.6, pitch: 0, duration: 900 });
+    } else {
+      map.flyTo({ center: [-73.7, 4.2], zoom: 1.2, pitch: 0, duration: 1500 });
+    }
+  }, [centerRequest, mapReady]);
 
   function adjustZoom(direction: "in" | "out") {
+    requestAnimationFrame((now) => { lastEarthInteractionAt.current = now; });
     if (direction === "in") mapRef.current?.zoomIn({ duration: 220 });
     else if (latestSelectedDepartment.current) returnToAerialView();
     else mapRef.current?.zoomOut({ duration: 400 });
-  }
-
-  function returnToGlobe() {
-    lastEarthInteractionAt.current = performance.now();
-    latestCountrySelect.current(null);
-    latestSelectedCountry.current = null;
-    latestSelectedDepartment.current = null;
-    latestDepartmentSelect.current(null);
-    const map = mapRef.current as unknown as EarthMap | null;
-    if (map) setDepartmentHighlight(map as unknown as EarthMap);
-    departmentReliefLayerRef.current?.setFeature(null);
-    onDepartmentSelect(null);
-    map?.flyTo({ center: [-73.7, 4.2], zoom: 1.2, pitch: 0, duration: 1500 });
   }
 
   function returnToAerialView() {
@@ -1278,34 +1366,19 @@ function Globe({
         {!mapReady && <div className={styles.globeLoading}>CARGANDO TIERRA…</div>}
         <div className={styles.globeShade} />
       </div>
-      <div className={styles.satelliteLayer} aria-label="Satélites en órbita">
+      <div className={styles.satelliteLayer} aria-label="Satélites en órbita" hidden={selectedSatelliteId !== null}>
         {satellites.map((satellite) => <button key={satellite.id} ref={(element) => { satelliteButtons.current[satellite.id] = element ?? undefined; }} className={styles.orbitSatellite} aria-label={`Enfocar ${satellite.name}`} title={`Enfocar ${satellite.name}`} type="button" aria-hidden="true" onClick={(event) => { event.stopPropagation(); lastEarthInteractionAt.current = performance.now(); onSatelliteSelect(satellite.id); }}>
-          <SatelliteArt id={satellite.id} /><span>{satellite.shortName}</span>
+          <OrbitSatelliteArt accent={satellite.color} /><span>{satellite.shortName}</span>
         </button>)}
       </div>
-      {!mapMode && <div className={styles.globeInteractionHint}>ARRASTRA PARA GIRAR <i>·</i> PINZA PARA ACERCAR</div>}
-      <div className={styles.globeTools}>
-        <button type="button" onClick={() => { lastEarthInteractionAt.current = performance.now(); adjustZoom("out"); }} aria-label="Alejar el globo">−</button>
-        <button type="button" onClick={() => { lastEarthInteractionAt.current = performance.now(); adjustZoom("in"); }} aria-label="Acercar el globo">+</button>
-      </div>
-      <ViewerAltitudeReadout map={mapReady ? altitudeMap : null} />
+      <MapZoomControls onZoomOut={() => adjustZoom("out")} onZoomIn={() => adjustZoom("in")} />
       {mapMode && <nav className={styles.mapNavigation} aria-label="Navegación geográfica">
         <div className={styles.mapNavigationLeft}>
-          <button type="button" onClick={returnToGlobe} aria-label="Volver al globo">↙ <span>VOLVER AL GLOBO</span></button>
+          <button type="button" onClick={onReturnToGlobe} aria-label="Volver al globo">↙ <span>VOLVER AL GLOBO</span></button>
           <button className={styles.mapNavigationColombia} type="button" onClick={returnToColombia} aria-label="Volver a Colombia">↙ <span>VOLVER A COLOMBIA</span></button>
         </div>
       </nav>}
-      {(selectedSatelliteId === null || notice) && <div className={`${styles.mapNotice} ${mapMode ? styles.mapNoticeAfterNavigation : ""}`} role="status">
-        <span>{notice || (selectedDepartment
-          ? `Departamento ${selectedDepartment.name}: entra para definir granjas y lotes.`
-          : selectedCountry?.name.toLowerCase() === "colombia" && mapMode
-            ? "Colombia está a escala departamental. Selecciona un departamento para continuar."
-            : selectedCountry
-              ? `País enfocado: ${selectedCountry.name}. Acércate para explorar sus divisiones.`
-              : "Acércate y selecciona un país para ver sus divisiones.")}</span>
-        {notice && <button onClick={onNoticeClear} type="button" aria-label="Cerrar aviso">×</button>}
-      </div>}
-      {selectedDepartment && <aside className={styles.departmentCard}>
+      {selectedDepartment && <aside className={styles.departmentCard} aria-label={`Información de ${selectedDepartment.name}`}>
         <button className={styles.departmentCardClose} type="button" onClick={returnToColombia} aria-label="Cerrar departamento y volver a Colombia" title="Volver al visor Colombia">×</button>
         <span>DEPARTAMENTO · DIVIPOLA {selectedDepartment.code}</span>
         <strong>{selectedDepartment.name}</strong>
@@ -1322,13 +1395,17 @@ export type GameConsoleProps = {
   initialScreen?: Screen;
   initialCountry?: CountrySelection | null;
   initialDepartment?: DepartmentSelection | null;
+  initialSatellite?: string;
 };
 
-export function GameConsole({ initialScreen = "orbit", initialCountry = null, initialDepartment = null }: GameConsoleProps = {}) {
+export function GameConsole({ initialScreen = "orbit", initialCountry = null, initialDepartment = null, initialSatellite }: GameConsoleProps = {}) {
   const router = useRouter();
-  const [screen, setScreen] = useState<Screen>(initialScreen);
-  const [selected, setSelected] = useState<SatelliteId>("sentinel2");
-  const [selectedSatelliteId, setSelectedSatelliteId] = useState<SatelliteId | null>(null);
+  const originalSatellite = initialScreen === "orbit"
+    ? satellites.find(({ id }) => satelliteModel[id] === initialSatellite)?.id
+    : undefined;
+  const [screen, setScreen] = useState<Screen>(originalSatellite ? "satellite" : initialScreen);
+  const [selected, setSelected] = useState<SatelliteId>(originalSatellite ?? "sentinel2");
+  const [selectedSatelliteId, setSelectedSatelliteId] = useState<SatelliteId | null>(originalSatellite ?? null);
   const [isSatelliteImageExpanded, setIsSatelliteImageExpanded] = useState(false);
   const [satelliteImageZoom, setSatelliteImageZoom] = useState(1);
   const [satelliteImageOffset, setSatelliteImageOffset] = useState({ x: 0, y: 0 });
@@ -1337,7 +1414,8 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   const [isFullMap, setIsFullMap] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [hillshadeVisible, setHillshadeVisible] = useState(false);
-  const [centerRequest, setCenterRequest] = useState(0);
+  const [placeLabelsVisible, setPlaceLabelsVisible] = useState(true);
+  const [centerRequest, setCenterRequest] = useState<GlobeCenterRequest | null>(null);
   const [gpsCoordinates, setGpsCoordinates] = useState<[number, number] | null>(null);
   const [stepIndex, setStepIndex] = useState(0);
   const [lots, setLots] = useState<FarmLot[]>([{ name: "Lote La Esperanza", destination: "Rotterdam" }]);
@@ -1347,16 +1425,20 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   const [altitudeMap, setAltitudeMap] = useState<MapLibreMap | null>(null);
   const [drawMode, setDrawMode] = useState(false);
   const [draftPoints, setDraftPoints] = useState<[number, number][]>([]);
-  const [activeFarmTool, setActiveFarmTool] = useState<FarmTool>(null);
-  const [farmLocation, setFarmLocation] = useState<[number, number] | null>(null);
-  const [cropPoints, setCropPoints] = useState<[number, number][]>([]);
   const [farmToolMessage, setFarmToolMessage] = useState("");
   const activeLot = lots[activeLotIndex] ?? lots[0];
   const lotName = activeLot.name;
   const destination = activeLot.destination;
   const farmCenter = selectedDepartment?.coordinates ?? selectedCountry?.coordinates ?? defaultFarmCenter;
+  const [landMenuAnchor, setLandMenuAnchor] = useState<HTMLDivElement | null>(null);
   const mapElement = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const placingFarm = useRef(false);
+  const setFarmPlacementLimit = useCallback((active: boolean) => {
+    placingFarm.current = active;
+    const map = mapRef.current;
+    if (map) updateExploreZoomLimit(map as EarthMap, active ? FARM_PLACEMENT_HEIGHT : LAND_MINIMUM_HEIGHT_METERS);
+  }, []);
   const imagePointers = useRef<Map<number, { x: number; y: number }>>(new Map());
   const imagePinchStart = useRef<{ distance: number; zoom: number } | null>(null);
   const imageDragStart = useRef<{ x: number; y: number; offsetX: number; offsetY: number } | null>(null);
@@ -1364,8 +1446,6 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   const latestDestination = useRef(destination);
   const latestDrawMode = useRef(drawMode);
   const latestDraftPoints = useRef(draftPoints);
-  const latestFarmTool = useRef<FarmTool>(activeFarmTool);
-  const latestCrops = useRef(cropPoints);
   const currentSatellite = satellites.find((satellite) => satellite.id === selected) ?? satellites[0];
   const currentStep = steps[stepIndex];
   const mission = currentStep.id === "arrive"
@@ -1379,6 +1459,27 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
     setSatelliteImageZoom(1);
     setSatelliteImageOffset({ x: 0, y: 0 });
     setIsSatelliteImageExpanded(false);
+  }
+
+  function focusSatellite(id: SatelliteId) {
+    setSelectedDepartment(null);
+    setSelected(id);
+    setSelectedSatelliteId(id);
+    resetSatelliteImage();
+    setScreen("satellite");
+    setMenuOpen(false);
+  }
+
+  function stepFocusedSatellite(direction: -1 | 1) {
+    const index = satellites.indexOf(currentSatellite);
+    const next = (index + direction + satellites.length) % satellites.length;
+    focusSatellite(satellites[next].id);
+  }
+
+  function closeSatelliteFocus() {
+    setSelectedSatelliteId(null);
+    resetSatelliteImage();
+    setScreen("orbit");
   }
 
   function openSatelliteImage() {
@@ -1473,9 +1574,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
     latestDestination.current = destination;
     latestDrawMode.current = drawMode;
     latestDraftPoints.current = draftPoints;
-    latestFarmTool.current = activeFarmTool;
-    latestCrops.current = cropPoints;
-  }, [lots, destination, drawMode, draftPoints, activeFarmTool, cropPoints]);
+  }, [lots, destination, drawMode, draftPoints]);
 
   useEffect(() => {
     if (screen !== "farm" || !mapElement.current || mapRef.current) return;
@@ -1489,17 +1588,29 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
           container: mapElement.current,
           style: {
             version: 8,
-            sources: { "farm-imagery": { type: "raster", tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"], tileSize: 256, maxzoom: 19, attribution: "Tiles © Esri, Maxar, Earthstar Geographics, and the GIS User Community" } },
-            layers: [{ id: "farm-imagery", type: "raster", source: "farm-imagery" }],
+            glyphs: `${window.location.origin}/fonts/server-map/{fontstack}/{range}.pbf`,
+            sources: {
+              "farm-imagery-base": { type: "raster", tiles: [WORLD_IMAGERY_TILES], tileSize: 256, maxzoom: 9, attribution: "Tiles © Esri, Maxar, Earthstar Geographics, and the GIS User Community" },
+            },
+            layers: [
+              { id: "farm-imagery-base", type: "raster", source: "farm-imagery-base", paint: { "raster-fade-duration": 0 } },
+            ],
           },
-          center: farmCenter, zoom: selectedCountry ? 11 : 11.4, pitch: 42, minZoom: 2, maxZoom: 18, attributionControl: false,
+          center: farmCenter, zoom: selectedCountry ? 9 : 9.4, pitch: 42, minZoom: 2, attributionControl: false,
         });
         mapRef.current = map;
         setAltitudeMap(map);
-        map.addControl(new maplibre.NavigationControl({ showCompass: false }), "top-right");
+        const landMap = map as EarthMap;
+        const updateLandZoomLimit = () => updateExploreZoomLimit(landMap, placingFarm.current ? FARM_PLACEMENT_HEIGHT : LAND_MINIMUM_HEIGHT_METERS);
+        updateLandZoomLimit();
+        map.on("moveend", updateLandZoomLimit);
+        map.on("pitchend", updateLandZoomLimit);
+        map.on("resize", updateLandZoomLimit);
         map.on("error", () => { if (!cancelled) setNotice("El mapa satelital no cargó. Prueba otra vez más tarde."); });
         map.once("load", () => {
           if (cancelled || !map) return;
+          map.addSource("farm-imagery", { type: "raster", tiles: [WORLD_IMAGERY_TILES + "?blankTile=false"], tileSize: 256, minzoom: 10, maxzoom: 20 });
+          map.addLayer({ id: "farm-imagery", type: "raster", source: "farm-imagery", minzoom: 10 });
           installTerrain(map);
           const emptyFeatures = { type: "FeatureCollection", features: [] };
           map.addSource("farm-lots", { type: "geojson", data: emptyFeatures });
@@ -1508,37 +1619,8 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
           map.addSource("farm-lot-draft", { type: "geojson", data: emptyFeatures });
           map.addLayer({ id: "farm-lot-draft-fill", type: "fill", source: "farm-lot-draft", paint: { "fill-color": "#ff9a35", "fill-opacity": 0.24 } });
           map.addLayer({ id: "farm-lot-draft-outline", type: "line", source: "farm-lot-draft", paint: { "line-color": "#ffd28a", "line-width": 2, "line-dasharray": [2, 1.5] } });
-          map.addSource("farm-location", { type: "geojson", data: emptyFeatures });
-          map.addLayer({ id: "farm-location-marker", type: "circle", source: "farm-location", paint: { "circle-radius": 10, "circle-color": "#d9ff64", "circle-stroke-color": "#f8f4df", "circle-stroke-width": 2, "circle-opacity": 0.95 } });
-          map.addSource("farm-crops", { type: "geojson", data: emptyFeatures });
-          map.addLayer({ id: "farm-crop-markers", type: "circle", source: "farm-crops", paint: { "circle-radius": 7, "circle-color": "#84bd49", "circle-stroke-color": "#f2f5d9", "circle-stroke-width": 1.5 } });
-          (map as unknown as FarmMap).on("click", ({ lngLat }) => {
-            const point: [number, number] = [lngLat.lng, lngLat.lat];
-            const tool = latestFarmTool.current;
-            if (tool === "farm") {
-              setFarmLocation(point);
-              setFarmToolMessage("Granja ubicada en el mapa");
-              setActiveFarmTool(null);
-              map?.flyTo({ center: point, zoom: 12.5, pitch: 42, duration: 700 });
-            } else if (tool === "lot") {
-              setDraftPoints((current) => [...current, point]);
-              setFarmToolMessage("Esquina agregada al lote");
-            } else if (tool === "plant") {
-              setCropPoints((current) => [...current, point]);
-              setFarmToolMessage("Cultivo sembrado");
-            } else if (tool === "harvest") {
-              const closest = latestCrops.current.reduce<{ index: number; distance: number } | null>((best, crop, index) => {
-                const dx = (crop[0] - point[0]) * 111.32 * Math.cos(point[1] * Math.PI / 180);
-                const dy = (crop[1] - point[1]) * 111.32;
-                const distance = Math.hypot(dx, dy);
-                return distance < 0.35 && (!best || distance < best.distance) ? { index, distance } : best;
-              }, null);
-              if (closest) {
-                setCropPoints((current) => current.filter((_, index) => index !== closest.index));
-                setFarmToolMessage("Cosecha registrada");
-              } else setFarmToolMessage("Toca cerca de un cultivo para cosecharlo");
-            }
-          });
+          addLandGeography(map);
+          addPlaceLabels(map, false);
           setMapReady(true);
         });
       } catch {
@@ -1570,18 +1652,6 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
 
   useEffect(() => {
     if (!mapReady) return;
-    const features = farmLocation ? [{ type: "Feature", properties: { name: "Granja" }, geometry: { type: "Point", coordinates: farmLocation } }] : [];
-    mapRef.current?.getSource("farm-location")?.setData?.({ type: "FeatureCollection", features });
-  }, [farmLocation, mapReady]);
-
-  useEffect(() => {
-    if (!mapReady) return;
-    const features = cropPoints.map((coordinates, index) => ({ type: "Feature", properties: { id: String(index) }, geometry: { type: "Point", coordinates } }));
-    mapRef.current?.getSource("farm-crops")?.setData?.({ type: "FeatureCollection", features });
-  }, [cropPoints, mapReady]);
-
-  useEffect(() => {
-    if (!mapReady) return;
     const map = mapRef.current;
     if (!map) return;
     if (stepIndex < 4) {
@@ -1603,6 +1673,13 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
     const map = mapRef.current;
     if (map?.getLayer("earth-hillshade")) map.setLayoutProperty("earth-hillshade", "visibility", hillshadeVisible ? "visible" : "none");
   }, [screen, mapReady, hillshadeVisible]);
+
+  useEffect(() => {
+    if (screen === "farm" && mapReady && mapRef.current) {
+      setPlaceLabelsVisibility(mapRef.current, placeLabelsVisible);
+      setLandGeographyLabels(mapRef.current, placeLabelsVisible);
+    }
+  }, [screen, mapReady, placeLabelsVisible]);
 
   useEffect(() => {
     if (screen === "farm" && mapReady && gpsCoordinates) {
@@ -1639,14 +1716,16 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
     setSelectedSatelliteId(null);
     resetSatelliteImage();
     setIsFullMap(false);
+    setNotice("");
     setScreen("orbit");
+    setCenterRequest({ kind: "global" });
   }
 
   function centerOnGps() {
     setMenuOpen(false);
     if (!navigator.geolocation) {
       const message = "Este dispositivo o navegador no ofrece acceso a la ubicación GPS.";
-      if (screen === "farm") { setActiveFarmTool(null); setFarmToolMessage(message); }
+      if (screen === "farm") setFarmToolMessage(message);
       else setNotice(message);
       return;
     }
@@ -1655,7 +1734,6 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
       if (screen === "farm") {
         setGpsCoordinates(coordinates);
         mapRef.current?.flyTo({ center: coordinates, zoom: 12.5, pitch: 42, duration: 1250 });
-        setActiveFarmTool(null);
         setFarmToolMessage("Visor centrado en la ubicación GPS del dispositivo.");
         return;
       }
@@ -1665,7 +1743,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
       setScreen("orbit");
       setIsFullMap(true);
       setGpsCoordinates(coordinates);
-      setCenterRequest((request) => request + 1);
+      setCenterRequest({ kind: "gps", coordinates });
       setNotice("Visor centrado en la ubicación GPS del dispositivo.");
     }, (error) => {
       const message = error.code === error.PERMISSION_DENIED
@@ -1673,42 +1751,24 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
         : error.code === error.POSITION_UNAVAILABLE
           ? "No se pudo obtener la ubicación GPS del dispositivo."
           : "La solicitud de ubicación GPS agotó el tiempo de espera.";
-      if (screen === "farm") { setActiveFarmTool(null); setFarmToolMessage(message); }
+      if (screen === "farm") setFarmToolMessage(message);
       else setNotice(message);
     }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
   }
 
-  function toggleGlobalView() {
-    returnToGlobalViewer();
+  function toggleHillshade() {
+    if (screen === "satellite") closeSatelliteFocus();
+    setHillshadeVisible((visible) => !visible);
   }
 
-  function toggleHillshade() {
-    setHillshadeVisible((visible) => !visible);
+  function togglePlaceLabels() {
+    if (screen === "satellite") closeSatelliteFocus();
+    setPlaceLabelsVisible((visible) => !visible);
   }
 
   function returnToColombiaViewer() {
     setMenuOpen(false);
     router.push("/explore?country=Colombia");
-  }
-
-  function activateFarmTool(tool: Exclude<FarmTool, null>) {
-    const nextTool = activeFarmTool === tool ? null : tool;
-    setActiveFarmTool(nextTool);
-    setDrawMode(nextTool === "lot");
-    setDraftPoints([]);
-    setFarmToolMessage("");
-    setMenuOpen(false);
-  }
-
-  function saveCurrentLot() {
-    if (draftPoints.length < 3) return;
-    const ring = [...draftPoints, draftPoints[0]];
-    const nextNumber = lots.filter((lot) => lot.coordinates && lot.coordinates.length >= 3).length + 1;
-    setLots((current) => [...current, { name: `Lote ${nextNumber}`, destination: "", coordinates: ring }]);
-    setDraftPoints([]);
-    setDrawMode(false);
-    setActiveFarmTool(null);
-    setFarmToolMessage(`Lote ${nextNumber} guardado`);
   }
 
   function advanceMission() {
@@ -1759,74 +1819,123 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
       <header className={styles.topbar}>
         <Link className={styles.wordmark} href="/" aria-label="Symmetry inicio"><span className={styles.brandLockup}><Image src="/brand/symmetry-field-quest.png" alt="Symmetry" width={274} height={24} priority /><i>FIELD QUEST</i></span></Link>
         <div className={styles.topProgress}><strong>{screen === "satellite" ? "OBSERVAR" : "EXPLORAR"}</strong><span className={styles.topMission}><i /> MISIÓN · TRAZABILIDAD VIVA</span></div>
-        <div className={styles.menuDock}>
+        <div className={styles.menuDock} ref={setLandMenuAnchor}>
           <button className={`${styles.menuToggle} ${menuOpen ? styles.menuToggleOpen : ""}`} type="button" aria-label={menuOpen ? "Cerrar menú de funciones" : "Abrir menú de funciones"} aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}><span /><span /><span /></button>
-          {menuOpen && (screen === "farm" ? <div className={`${styles.quickMenu} ${styles.quickMenuFarm}`} aria-label="Herramientas de Explore Inside">
-            <button type="button" title="Volver al visor global" aria-pressed="false" onClick={returnToGlobalViewer}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3.4 12h17.2M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18M4.8 7.3h14.4M4.8 16.7h14.4" /></svg><small>GLOBAL</small></button>
-            <button type="button" title="Centrar GPS" onClick={centerOnGps}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" /><path d="M12 1v4M12 19v4M1 12h4m14 0h4" /></svg><small>CENTRAR GPS</small></button>
-            <button type="button" title={hillshadeVisible ? "Apagar sombreado" : "Encender sombreado"} aria-pressed={hillshadeVisible} onClick={() => { setHillshadeVisible((visible) => !visible); setMenuOpen(false); }}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 3v18a9 9 0 0 0 0-18Z" /></svg><small>SOMBRA {hillshadeVisible ? "ON" : "OFF"}</small></button>
-            <div className={styles.farmToolBubbles}>
-              <button type="button" aria-label="Ubicar granja" aria-pressed={activeFarmTool === "farm"} title="Ubicar granja en el mapa" onClick={() => activateFarmTool("farm")}><small>GRANJA</small><span className={styles.quickBubbleIcon}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 9-7 9 7v9H3zM9 20v-6h6v6M3 11h18" /></svg></span></button>
-              <button type="button" aria-label="Dibujar lote" aria-pressed={activeFarmTool === "lot"} title="Trazar los vértices de un lote" onClick={() => activateFarmTool("lot")}><small>LOTE</small><span className={styles.quickBubbleIcon}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 2-3 13-12-4zM5 5h.01M19 7h.01M16 20h.01M4 16h.01" /></svg></span></button>
-              <button type="button" aria-label="Sembrar" aria-pressed={activeFarmTool === "plant"} title="Tocar el mapa para sembrar" onClick={() => activateFarmTool("plant")}><small>SIEMBRA</small><span className={styles.quickBubbleIcon}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-9m0 4c-5 0-8-3-8-8 5 0 8 3 8 8Zm0-3c0-5 3-8 8-8 0 5-3 8-8 8Z" /></svg></span></button>
-              <button type="button" aria-label="Cosechar" aria-pressed={activeFarmTool === "harvest"} title="Tocar un cultivo para cosechar" onClick={() => activateFarmTool("harvest")}><small>COSECHA</small><span className={styles.quickBubbleIcon}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16l-2 10H6zM8 11l4-8m0 8 4-6M8 15h.01M12 15h.01M16 15h.01" /></svg></span></button>
-            </div>
-          </div> : <div className={`${styles.quickMenu} ${styles.quickMenuSatellites}`} aria-label="Satélites disponibles">
-            {satellites.map((satellite) => <button key={satellite.id} type="button" title={`Abrir información de ${satellite.name}`} aria-label={`Abrir información de ${satellite.name}`} onClick={() => { setSelected(satellite.id); setSelectedSatelliteId(satellite.id); resetSatelliteImage(); setScreen("satellite"); setMenuOpen(false); }}><small>{satellite.shortName}</small><span className={styles.quickBubbleIcon}><SatelliteArt id={satellite.id} /></span></button>)}
+          {menuOpen && screen !== "farm" && (<div className={`${styles.quickMenu} ${styles.quickMenuSatellites}`} aria-label="Satélites disponibles">
+            {satellites.map((satellite) => <button key={satellite.id} type="button" title={`Abrir información de ${satellite.name}`} aria-label={`Abrir información de ${satellite.name}`} onClick={() => focusSatellite(satellite.id)}><small>{satellite.shortName}</small><span className={styles.quickBubbleIcon}><SatelliteArt id={satellite.id} /></span></button>)}
           </div>)}
         </div>
       </header>
 
-      <div className={styles.viewerActions} aria-label="Controles del visor">
+      <div className={`${styles.viewerActions} ${styles.viewerActionsExplore}`} aria-label="Controles del visor">
+        <button type="button" aria-label="Visor global" title="Visor global" aria-pressed={screen === "orbit" && !isFullMap && !selectedCountry} onClick={returnToGlobalViewer}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3.4 12h17.2M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0-18M4.8 7.3h14.4M4.8 16.7h14.4" /></svg><span>VISOR<br />GLOBAL</span></button>
         <button type="button" aria-label="Centrar GPS" title="Centrar en la ubicación GPS del dispositivo" onClick={centerOnGps}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" /><path d="M12 1v4M12 19v4M1 12h4m14 0h4" /></svg><span>CENTRAR<br />GPS</span></button>
-        <button type="button" aria-label="Visor global" title="Visor global" aria-pressed={screen !== "farm"} onClick={toggleGlobalView}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3.4 12h17.2M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0-18M4.8 7.3h14.4M4.8 16.7h14.4" /></svg><span>VISOR<br />GLOBAL</span></button>
         <button type="button" aria-label={hillshadeVisible ? "Sombra encendida; apagar" : "Sombra apagada; encender"} title="Sombreado del relieve" aria-pressed={hillshadeVisible} onClick={toggleHillshade}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 3v18a9 9 0 0 0 0-18Z" /></svg><span>SOMBRA<br /><b className={hillshadeVisible ? styles.shadowOn : styles.shadowOff}>{hillshadeVisible ? "ON" : "OFF"}</b></span></button>
+        <button type="button" aria-label="Etiquetas geográficas" title={placeLabelsVisible ? "Ocultar nombres de lugares" : "Mostrar nombres de lugares"} aria-pressed={placeLabelsVisible} onClick={togglePlaceLabels}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h9l7 7-8 8-8-8z"/><circle cx="8.5" cy="9" r="1"/></svg>
+          <span>ETIQUETAS<br /><b className={placeLabelsVisible ? styles.shadowOn : styles.shadowOff}>{placeLabelsVisible ? "ON" : "OFF"}</b></span>
+        </button>
       </div>
+
+      {screen === "farm" && <LandWorkspace map={mapReady ? altitudeMap : null} menuAnchor={menuOpen ? landMenuAnchor : null}
+        onCloseMenu={() => setMenuOpen(false)} onPlacementLimitChange={setFarmPlacementLimit} />}
+
+      {screen === "satellite" && (
+        <div className={styles.satelliteFocus} style={{ "--satellite-accent": currentSatellite.color } as CSSProperties}>
+          <div className={styles.satelliteStage}>
+            <nav className={styles.satelliteSelector} aria-label="Explorar satélites">
+              <button type="button" aria-label="Satélite anterior" onClick={() => stepFocusedSatellite(-1)}>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5" /></svg>
+              </button>
+              <strong title={currentSatellite.name} aria-live="polite">{currentSatellite.shortName}</strong>
+              <button type="button" aria-label="Satélite siguiente" onClick={() => stepFocusedSatellite(1)}>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5" /></svg>
+              </button>
+            </nav>
+            <iframe
+              className={styles.satelliteModelFrame}
+              src={`${satelliteModelsPath}/viewer.html?modelo=${satelliteModel[currentSatellite.id]}`}
+              title={`Modelo 3D de ${currentSatellite.name}`}
+            />
+            <p className={styles.satelliteStageCaption}>Arrastra para girar 360°</p>
+          </div>
+          <div className={styles.satelliteConnector} aria-hidden="true" />
+          <aside className={styles.satelliteCard} aria-label={`Ficha de ${currentSatellite.name}`}>
+            <div className={styles.cardControls}>
+              <button className={styles.backButton} onClick={closeSatelliteFocus} type="button"><span>←</span> Volver a la órbita</button>
+              <button className={styles.cardClose} onClick={closeSatelliteFocus} type="button" aria-label={`Cerrar tarjeta de ${currentSatellite.name}`} title="Cerrar tarjeta">×</button>
+            </div>
+            <button
+              className={styles.satelliteReferencePhoto}
+              type="button"
+              onClick={openSatelliteImage}
+              aria-label={`Ampliar imagen de referencia de ${currentSatellite.name}`}
+            >
+              <Image className={styles.satellitePhoto} src={currentSatellite.image} alt="" fill sizes="(max-width: 680px) 53vw, 320px" />
+              <span aria-hidden="true">Ampliar</span>
+            </button>
+            <div className={styles.cardBody}>
+              <div className={styles.cardTitleRow}>
+                <span className={styles.cardTag}>{currentSatellite.tag}</span>
+                <span className={styles.satelliteTitleSeparator} aria-hidden="true">·</span>
+                <h2 title={currentSatellite.purpose}>{currentSatellite.purpose}</h2>
+              </div>
+              <p title={currentSatellite.detail}>{currentSatellite.detail}</p>
+              <div className={styles.specGrid}>
+                <div><small>SENSOR</small><strong title={currentSatellite.sensor}>{currentSatellite.sensor}</strong></div>
+                <div><small>FUENTE</small><strong title={currentSatellite.agency}>{currentSatellite.agency}</strong></div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {screen === "satellite" && isSatelliteImageExpanded && <div className={styles.photoLightbox} role="dialog" aria-modal="true" aria-label={`Imagen ampliada de ${currentSatellite.name}`} onClick={resetSatelliteImage}>
+        <div className={styles.photoLightboxPanel} style={{ "--satellite-accent": currentSatellite.color } as CSSProperties & { "--satellite-accent": string }} onClick={(event) => event.stopPropagation()}>
+          <div className={styles.photoLightboxBar}><span>{currentSatellite.name} · REFERENCIA VISUAL</span><button className={styles.cardClose} type="button" aria-label="Cerrar imagen ampliada" title="Cerrar imagen ampliada" onClick={resetSatelliteImage}>×</button></div>
+          <div className={styles.photoLightboxStage} onPointerDown={handleImagePointerDown} onPointerMove={handleImagePointerMove} onPointerUp={handleImagePointerUp} onPointerCancel={handleImagePointerUp} onWheel={(event) => { event.preventDefault(); adjustSatelliteImageZoom(event.deltaY < 0 ? .18 : -.18); }}>
+            <Image className={styles.photoExpandedImage} src={currentSatellite.image} alt={`Imagen ampliada de referencia de ${currentSatellite.name}`} fill sizes="(max-width: 620px) 94vw, 880px" priority style={{ transform: `translate(${satelliteImageOffset.x}px, ${satelliteImageOffset.y}px) scale(${satelliteImageZoom})` }} />
+          </div>
+          <div className={styles.photoZoomControls}><span>Pellizca o usa los controles para ampliar</span><button type="button" aria-label="Alejar imagen" disabled={satelliteImageZoom <= 1} onClick={() => adjustSatelliteImageZoom(-.25)}>−</button><strong>{Math.round(satelliteImageZoom * 100)}%</strong><button type="button" aria-label="Acercar imagen" disabled={satelliteImageZoom >= 4} onClick={() => adjustSatelliteImageZoom(.25)}>+</button></div>
+        </div>
+      </div>}
 
       {screen !== "farm" ? (
         <section className={`${styles.spaceScreen} ${isFullMap ? styles.spaceMapMode : ""}`}>
           <div className={styles.spaceBackdrop} />
-          <Globe selectedCountry={selectedCountry} onCountrySelect={setSelectedCountry} selectedDepartment={selectedDepartment} onDepartmentSelect={setSelectedDepartment} onEnterFarm={startFarm} onMapModeChange={setIsFullMap} selectedSatelliteId={selectedSatelliteId} onSatelliteSelect={(id) => { setSelected(id); setSelectedSatelliteId(id); resetSatelliteImage(); setScreen("satellite"); }} centerRequest={centerRequest} gpsCoordinates={gpsCoordinates} hillshadeVisible={hillshadeVisible} notice={notice} onNoticeClear={() => setNotice("")} />
-
-          {screen === "satellite" && <aside className={styles.satelliteCard} style={{ "--satellite-accent": currentSatellite.color } as CSSProperties & { "--satellite-accent": string }}>
-            <div className={styles.cardControls}>
-              <button className={styles.backButton} onClick={() => { setScreen("orbit"); setSelectedSatelliteId(null); resetSatelliteImage(); }} type="button"><span>←</span> Volver a la órbita</button>
-              <button className={styles.cardClose} onClick={() => { setScreen("orbit"); setSelectedSatelliteId(null); resetSatelliteImage(); }} type="button" aria-label={`Cerrar tarjeta de ${currentSatellite.name}`} title="Cerrar tarjeta">×</button>
-            </div>
-            <div className={styles.cardArtWrap}><button className={styles.cardImageButton} type="button" aria-label={`Ampliar imagen de ${currentSatellite.name}`} onClick={openSatelliteImage}><Image className={styles.satellitePhoto} src={currentSatellite.image} alt={`Referencia visual de ${currentSatellite.name}`} fill sizes="(max-width: 620px) 92vw, 360px" priority /></button></div>
-            <div className={styles.cardBody}><div className={styles.cardTitleRow}><i className={styles.signalDot} aria-hidden="true" /><span className={styles.cardTag}>{currentSatellite.tag}</span><h2 title={currentSatellite.purpose}>{currentSatellite.purpose}</h2></div><p>{currentSatellite.detail}</p><div className={styles.specGrid}><div><small>SENSOR</small><strong>{currentSatellite.sensor}</strong></div><div><small>FUENTE</small><strong>{currentSatellite.agency}</strong></div></div></div>
-          </aside>}
-
-          {screen === "satellite" && isSatelliteImageExpanded && <div className={styles.photoLightbox} role="dialog" aria-modal="true" aria-label={`Imagen ampliada de ${currentSatellite.name}`} onClick={resetSatelliteImage}>
-            <div className={styles.photoLightboxPanel} style={{ "--satellite-accent": currentSatellite.color } as CSSProperties & { "--satellite-accent": string }} onClick={(event) => event.stopPropagation()}>
-              <div className={styles.photoLightboxBar}><span>{currentSatellite.name} · REFERENCIA VISUAL</span><button className={styles.cardClose} type="button" aria-label="Cerrar imagen ampliada" title="Cerrar imagen ampliada" onClick={resetSatelliteImage}>×</button></div>
-              <div className={styles.photoLightboxStage} onPointerDown={handleImagePointerDown} onPointerMove={handleImagePointerMove} onPointerUp={handleImagePointerUp} onPointerCancel={handleImagePointerUp} onWheel={(event) => { event.preventDefault(); adjustSatelliteImageZoom(event.deltaY < 0 ? .18 : -.18); }}>
-                <Image className={styles.photoExpandedImage} src={currentSatellite.image} alt={`Imagen ampliada de referencia de ${currentSatellite.name}`} fill sizes="(max-width: 620px) 94vw, 880px" priority style={{ transform: `translate(${satelliteImageOffset.x}px, ${satelliteImageOffset.y}px) scale(${satelliteImageZoom})` }} />
-              </div>
-              <div className={styles.photoZoomControls}><span>Pellizca o usa los controles para ampliar</span><button type="button" aria-label="Alejar imagen" disabled={satelliteImageZoom <= 1} onClick={() => adjustSatelliteImageZoom(-.25)}>−</button><strong>{Math.round(satelliteImageZoom * 100)}%</strong><button type="button" aria-label="Acercar imagen" disabled={satelliteImageZoom >= 4} onClick={() => adjustSatelliteImageZoom(.25)}>+</button></div>
-            </div>
+          <Globe selectedCountry={selectedCountry} onCountrySelect={setSelectedCountry} selectedDepartment={selectedDepartment} onDepartmentSelect={setSelectedDepartment} onEnterFarm={startFarm} onMapModeChange={setIsFullMap} selectedSatelliteId={selectedSatelliteId} onSatelliteSelect={focusSatellite} centerRequest={centerRequest} onReturnToGlobe={returnToGlobalViewer} hillshadeVisible={hillshadeVisible} placeLabelsVisible={placeLabelsVisible} onAltitudeMapChange={setAltitudeMap} />
+          <ViewerAltitudeReadout map={altitudeMap} measureHeight={exploreCameraHeight} tone="sky" />
+          {(screen !== "satellite" || notice) && <div className={`${styles.mapNotice} ${styles.mapNoticeGlobal}`} role="status">
+            <span className={styles.mapNoticeContext}>{selectedCountry ? `VISOR ${selectedCountry.name}` : "VISOR GLOBAL"}</span>
+            <span className={styles.mapNoticePrompt}>{notice || (selectedDepartment ? "ENTRA AL DEPARTAMENTO" : selectedCountry?.name.toLowerCase() === "colombia" && isFullMap ? "SELECCIONA UN DEPARTAMENTO" : selectedCountry ? "SELECCIONA UNA REGIÓN" : "SELECCIONA UN PAÍS")}{notice && <button onClick={() => setNotice("")} type="button" aria-label="Cerrar aviso">×</button>}</span>
           </div>}
 
-          <div className={styles.orbitFooter}><span title="Tiles © Esri, Maxar, Earthstar Geographics, and the GIS User Community">MAPA © ESRI · MAXAR · EARTHSTAR</span><div>{satellites.map((satellite) => <button key={satellite.id} title={satellite.name} type="button" onClick={() => { setSelected(satellite.id); setSelectedSatelliteId(satellite.id); setScreen("satellite"); }}><i style={{ background: satellite.color }} />{satellite.shortName}</button>)}</div><span className={styles.footerCoords}>3°27′ N&nbsp; 76°32′ O</span></div>
+          <small className={styles.globeAttribution} title="Tiles © Esri, Maxar, Earthstar Geographics, and the GIS User Community">MAPA © ESRI · MAXAR · EARTHSTAR · NOMBRES NATURAL EARTH</small>
         </section>
       ) : (
         <section className={styles.farmScreen}>
           <div className={styles.mapWrap}>
             <div ref={mapElement} className={styles.map} />
             {!mapReady && <div className={styles.mapFallback}><span>CARGANDO VISOR SATELITAL</span></div>}
-            <ViewerAltitudeReadout map={mapReady ? altitudeMap : null} />
-            <button className={`${styles.farmBack} ${styles.farmBackColombia}`} type="button" onClick={returnToColombiaViewer}>← VOLVER AL VISOR COLOMBIA</button>
-            <button className={`${styles.farmBack} ${styles.farmBackGlobal}`} type="button" onClick={returnToGlobalViewer}>← VOLVER AL VISOR GLOBAL</button>
-            <div className={`${styles.mapNotice} ${styles.mapNoticeAfterNavigation}`} role="status">
-              <span>{notice || farmToolMessage || (activeFarmTool === "farm" ? "Toca el mapa para ubicar la granja." : activeFarmTool === "lot" ? `Lote: marca sus esquinas (${draftPoints.length}).` : activeFarmTool === "plant" ? "Siembra: toca el mapa para plantar." : activeFarmTool === "harvest" ? "Cosecha: toca cerca de un cultivo." : "Usa las herramientas para definir granjas, lotes, siembra y cosecha.")}</span>
-              {(notice || farmToolMessage) && <button onClick={() => { setNotice(""); setFarmToolMessage(""); }} type="button" aria-label="Cerrar aviso">×</button>}
+            <ViewerAltitudeReadout map={mapReady ? altitudeMap : null} measureHeight={landCameraHeight} tone="sky" />
+            <MapZoomControls
+              onZoomOut={() => mapRef.current?.zoomOut({ duration: 400 })}
+              onZoomIn={() => mapRef.current?.zoomIn({ duration: 220 })}
+            />
+            <nav className={`${styles.mapNavigation} ${styles.farmNavigation}`} aria-label="Navegación de Explore Inside">
+              <div className={styles.mapNavigationLeft}>
+                <button type="button" onClick={returnToGlobalViewer} aria-label="Volver al visor global">↙ <span>VOLVER AL GLOBO</span></button>
+                <button className={styles.mapNavigationColombia} type="button" onClick={returnToColombiaViewer} aria-label="Volver al visor Colombia">↙ <span>VOLVER A COLOMBIA</span></button>
+              </div>
+            </nav>
+            <div className={`${styles.mapNotice} ${styles.mapNoticeInside}`} role="status">
+              <span className={styles.mapNoticeContext}>VISOR LAND</span>
+              <span className={styles.mapNoticePrompt}>{notice || farmToolMessage || "CONSTRUYE DEFINE TU FINCA"}{(notice || farmToolMessage) && <button onClick={() => { setNotice(""); setFarmToolMessage(""); }} type="button" aria-label="Cerrar aviso">×</button>}</span>
             </div>
-            {activeFarmTool === "lot" && draftPoints.length >= 3 && <button className={styles.saveLotMapButton} type="button" onClick={saveCurrentLot}>GUARDAR LOTE · {draftPoints.length} PUNTOS</button>}
-            <div className={styles.mapAttribution}><a href="https://mapterhorn.com/attribution/" target="_blank" rel="noreferrer">RELIEVE © COPERNICUS DEM / MAPTERHORN</a> · IMAGEN © ESRI</div>
+            <div className={styles.mapAttribution}><a href="https://mapterhorn.com/attribution/" target="_blank" rel="noreferrer">RELIEVE © COPERNICUS DEM / MAPTERHORN</a> · IMAGEN © ESRI · NATURAL EARTH · <a href="https://geoportal.dane.gov.co/mparcgis/rest/services/Divipola/Serv_DIVIPOLA_MGN_2025/MapServer" target="_blank" rel="noreferrer">DANE · MGN 2025</a></div>
           </div>
         </section>
       )}
     </main>
   );
 }
-

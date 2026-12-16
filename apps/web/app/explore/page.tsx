@@ -14,5 +14,6 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
   const initialCountry = country?.toLowerCase() === "colombia"
     ? { name: "Colombia", code: "CO", coordinates: [-73.7, 4.2] as [number, number] }
     : null;
-  return <GameConsole initialCountry={initialCountry} />;
+  const satellite = Array.isArray(params.satellite) ? params.satellite[0] : params.satellite;
+  return <GameConsole initialCountry={initialCountry} initialSatellite={satellite} />;
 }
