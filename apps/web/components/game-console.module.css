@@ -4,6 +4,17 @@
   --muted: #727b70;
   --lime: #d9ff64;
   --paper: #f2f0e5;
+  --explore-dock-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+  --explore-edge-left: max(12px, env(safe-area-inset-left, 0px));
+  --explore-edge-right: max(12px, env(safe-area-inset-right, 0px));
+  --explore-dock-width: 52px;
+  --explore-dock-row: 44px;
+  --explore-dock-gap: 5px;
+  --explore-zoom-size: 30px;
+  --explore-zoom-gap: 6px;
+  --explore-zoom-color: #8deaff;
+  --land-attribution-bottom: calc(env(safe-area-inset-bottom, 0px) + 4px);
+  --land-attribution-height: 22px;
   position: fixed;
   z-index: 10000;
   inset: 0;
@@ -15,6 +26,7 @@
 .game button, .game input, .game select { font: inherit; }
 .game button { color: inherit; }
 .topbar { position: absolute; z-index: 60; inset: 0 0 auto; display: flex; height: 76px; align-items: center; justify-content: space-between; padding: 0 clamp(20px, 4vw, 64px); border-bottom: 1px solid rgba(255,255,255,.09); background: rgba(12,17,28,.62); backdrop-filter: blur(14px); }
+.topbar:has(.quickMenu) { z-index: 110; }
 .wordmark { display: flex; align-items: center; gap: 11px; color: #f8f4df; font: 700 11px var(--mono, monospace); letter-spacing: .14em; }
 .wordmark > span:last-child { display: grid; gap: 3px; }
 .wordmark i { color: #a2ab9c; font-size: 8px; font-style: normal; font-weight: 400; letter-spacing: .24em; }
@@ -35,21 +47,28 @@
 .quickMenu > button { display: flex; width: 132px; height: 38px; align-items: center; justify-content: flex-end; gap: 9px; padding: 2px; border: 0; border-radius: 24px; background: transparent; color: #ff4e20; cursor: pointer; transition: background .16s ease, box-shadow .16s ease; }
 .quickMenu > button:hover { background: rgba(255,255,255,.035); }
 .quickMenu > button[aria-pressed="true"] .quickBubbleIcon { border-color: #ff4e20; background: rgba(255,78,32,.2); box-shadow: 0 0 14px rgba(255,78,32,.2); }
-.quickMenu > button small { flex: 1; color: #eee9dc; font: 12px var(--mono,monospace); letter-spacing: .04em; text-align: right; }
+.quickMenu > button small { flex: 1; color: #eee9dc; font: 12px var(--mono,monospace); letter-spacing: .04em; text-align: right; text-transform: uppercase; }
 .quickBubbleIcon { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border: 1px solid rgba(255,78,32,.72); border-radius: 50%; background: rgba(19,25,29,.86); color: #ff4e20; }
 .quickBubbleIcon > svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; }
-.quickMenuSatellites { gap: 3px; padding: 8px 7px; }
+.quickMenuSatellites {
+  max-height: calc(100dvh - 86px - env(safe-area-inset-bottom, 0px));
+  gap: 3px;
+  padding: 8px 7px;
+  overflow-y: auto;
+  background: var(--menu-bubble-surface);
+  border-color: #273138;
+  box-shadow: 0 0 0 1px #20282e, 0 0 0 2px #192126, inset 0 0 0 1px #192126;
+  backdrop-filter: none;
+}
 .quickMenuSatellites > button { width: 132px; height: 34px; }
-.quickMenuSatellites > button small { color: #ff4e20; }
-.quickMenuSatellites .quickBubbleIcon > svg { width: 27px; height: 22px; }
-.quickMenuFarm { justify-items: end; min-width: 132px; gap: 3px; }
-.quickMenuFarm > button { display: none; }
-.farmToolBubbles { display: contents; }
-.farmToolBubbles > button { display: flex; width: 132px; height: 38px; align-items: center; justify-content: flex-end; gap: 9px; padding: 2px; border: 0; border-radius: 24px; background: transparent; color: #ff4e20; cursor: pointer; }
-.farmToolBubbles > button:hover { background: rgba(255,255,255,.035); }
-.farmToolBubbles > button[aria-pressed="true"] .quickBubbleIcon { border-color: #ff4e20; background: rgba(255,78,32,.2); box-shadow: 0 0 14px rgba(255,78,32,.2); }
-.farmToolBubbles > button small { flex: 1; color: #eee9dc; font: 12px var(--mono,monospace); letter-spacing: .04em; text-align: right; }
-.farmToolBubbles > button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; }
+.quickMenuSatellites > button small { color: var(--orange); font-weight: 700; text-shadow: none; }
+.quickMenu.quickMenuLand > button { width: 190px; height: 46px; }
+.quickMenuLand .quickBubbleIcon { width: 46px; height: 46px; flex-basis: 46px; overflow: hidden; }
+.quickMenuLand .quickBubbleIcon img { width: 100%; height: 100%; object-fit: contain; transform: scale(1.438); }
+.quickMenuLand > button small { white-space: nowrap; }
+.quickMenuSatellites .quickBubbleIcon { border-color: var(--menu-bubble-border); background: var(--menu-bubble-surface); box-shadow: none; }
+.quickMenu.quickMenuSatellites:not(.quickMenuLand) > button { height: 40px; }
+.quickMenuSatellites:not(.quickMenuLand) .quickBubbleIcon { width: 40px; height: 40px; flex-basis: 40px; }
 .viewerActions { position: fixed; z-index: 95; right: 4px; bottom: calc(env(safe-area-inset-bottom, 0px) + 68px); left: auto; display: grid; justify-items: center; gap: 14px; }
 .viewerActions > button { display: grid; width: 56px; height: auto; align-content: center; justify-items: center; gap: 3px; padding: 0; border: 0; border-radius: 0; background: transparent; color: #ff4e20; cursor: pointer; box-shadow: none; }
 .viewerActions > button svg { box-sizing: border-box; width: 24px; height: 24px; padding: 4px; border: 1px solid transparent; border-radius: 50%; background: #030609; box-shadow: 0 0 8px rgba(255,78,32,.3); fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; transition: background .16s ease, box-shadow .16s ease; }
@@ -109,11 +128,20 @@
 .orbitSatellite:hover { z-index: 2; transform: translate(-50%,-50%) scale(1.12); }
 .orbitSatellite > svg { width: 50px; height: 36px; }
 .orbitSatellite > span { position: absolute; top: 100%; margin-top: 4px; padding: 0; border-radius: 0; background: transparent; color: var(--orange,#ff6b3d); font: 700 6px var(--mono, monospace); letter-spacing: .035em; text-shadow: 0 1px 5px rgba(0,0,0,.9); white-space: nowrap; }
-.globeInteractionHint { position: absolute; z-index: 6; bottom: 11%; left: 50%; padding: 6px 9px; border: 1px solid rgba(231,238,220,.15); border-radius: 14px; background: rgba(8,13,23,.68); color: #bdc8c2; font: 7px var(--mono,monospace); letter-spacing: .08em; white-space: nowrap; transform: translateX(-50%); pointer-events: none; backdrop-filter: blur(8px); }
-.globeInteractionHint i { padding: 0 3px; color: var(--lime); font-style: normal; }
-.globeTools { position: absolute; z-index: 7; top: 50%; right: 17%; display: grid; justify-items: center; gap: 4px; transform: translateY(-50%); }
-.globeTools button { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid rgba(255,255,255,.35); border-radius: 50%; background: rgba(9,15,24,.78); color: #f2f3e7 !important; cursor: pointer; font: 17px/1 var(--mono,monospace) !important; backdrop-filter: blur(8px); }
-.globeTools button:hover { border-color: var(--lime); color: var(--lime) !important; }
+
+
+.globeTools {
+  position: absolute;
+  z-index: 7;
+  right: calc(var(--explore-edge-right) + var(--explore-dock-width) + 8px);
+  bottom: calc(var(--explore-dock-bottom) + (var(--explore-dock-row) - var(--explore-zoom-size)) * 1.5 + var(--explore-dock-gap) - var(--explore-zoom-gap));
+  display: grid;
+  place-items: center;
+  gap: var(--explore-zoom-gap);
+}
+.globeTools button { display: grid; width: var(--explore-zoom-size); height: var(--explore-zoom-size); place-items: center; border: 1px solid var(--explore-zoom-color); border-radius: 50%; background: rgba(9,15,24,.78); color: var(--explore-zoom-color) !important; cursor: pointer; font: 17px/1 var(--mono,monospace) !important; backdrop-filter: blur(8px); }
+.globeTools button:hover, .globeTools button:focus-visible { background: #173440; }
+.globeTools button:focus-visible { outline: 1px solid var(--explore-zoom-color); outline-offset: 2px; }
 .countrySelection { position: absolute; z-index: 8; bottom: 17%; left: 50%; display: grid; width: min(230px,64vw); gap: 4px; padding: 11px 13px; border: 1px solid rgba(217,255,100,.5); border-radius: 10px; background: rgba(7,13,21,.9); color: #f4f2e6; box-shadow: 0 12px 35px rgba(0,0,0,.4),0 0 28px rgba(153,195,103,.1); transform: translateX(-50%); backdrop-filter: blur(12px); }
 .countrySelection small { color: #b5c39d; font: 6px var(--mono,monospace); letter-spacing: .13em; }
 .countrySelection strong { overflow: hidden; font: 500 13px var(--sans,Arial); text-overflow: ellipsis; white-space: nowrap; }
@@ -157,18 +185,15 @@
 .spaceZoomed .spaceCopy { opacity: .7; }.spaceZoomed .globeStage { left: 49%; width: min(47vw,660px); transform: translate(-50%,-46%) scale(.91); }.spaceZoomed .orbitSatellite { opacity: .35; }
 .spaceMapMode { position: fixed; z-index: 30; inset: 0; background: transparent; }
 .spaceMapMode::before { background: none; }
-.spaceMapMode::after,.spaceMapMode .spaceBackdrop,.spaceMapMode .spaceCopy,.spaceMapMode .orbitFooter { opacity: 0; pointer-events: none; transition: opacity .55s ease; }
+.spaceMapMode::after,.spaceMapMode .spaceBackdrop,.spaceMapMode .spaceCopy { opacity: 0; pointer-events: none; transition: opacity .55s ease; }
 .spaceMapMode .globeStage { position: absolute; z-index: 1; inset: 0; top: 0; left: 0; width: 100vw; height: 100svh; aspect-ratio: auto; transform: none; opacity: 1; }
 .spaceMapMode .globeHalo,.spaceMapMode .globe::before,.spaceMapMode .globeShade { opacity: 0; transition: opacity .7s ease; }
 .spaceMapMode .globe { inset: 0; border-radius: 0; background: transparent; box-shadow: none; transform: none; }
 .spaceMapMode .globeMap,.spaceMapMode .globeMap :global(.maplibregl-canvas) { border-radius: 0; }
-.spaceMapMode .globeTools { top: auto; right: 22px; bottom: 24px; display: flex; flex-direction: row-reverse; transform: none; }
-.spaceMapMode .globeTools button { width: 38px; height: 38px; border-color: rgba(255,255,255,.28); background: rgba(5,18,15,.84); }
-.spaceMapMode .countrySelection,.spaceMapMode .globeInteractionHint { display: none; }
+.spaceMapMode .countrySelection { display: none; }
 .game:has(.spaceMapMode) .topbar { border-color: rgba(255,255,255,.08); background: rgba(4,13,12,.38); backdrop-filter: blur(8px); }
-.game:has(.spaceMapMode) .orbitFooter { display: none; }
-.orbitFooter { position: absolute; z-index: 5; inset: auto 0 0; display: flex; height: 65px; align-items: center; justify-content: space-between; padding: 0 clamp(20px,4vw,64px); border-top: 1px solid rgba(255,255,255,.09); background: rgba(12,17,28,.48); color: #88928a; font: 7px var(--mono,monospace); letter-spacing: .12em; }
-.orbitFooter > div { display: flex; min-width: 0; flex: 1; justify-content: space-around; gap: clamp(5px,1.2vw,16px); overflow-x: auto; scrollbar-width: none; }.orbitFooter > div::-webkit-scrollbar { display: none; }.orbitFooter button { display: flex; flex: 0 0 auto; align-items: center; gap: 5px; padding: 7px 0; border: 0; background: none; color: #e3e7d7; cursor: pointer; font: 8px var(--mono,monospace); letter-spacing: .01em; white-space: nowrap; }.orbitFooter button i { width: 6px; height: 6px; flex: 0 0 auto; border-radius: 50%; }.footerCoords { color: #c0c6ae; }
+
+
 .farmScreen { position: absolute; inset: 0; overflow: hidden; background: var(--paper); color: var(--ink); }
 .mapWrap { position: absolute; inset: 0 40% 0 0; overflow: hidden; background: #24392e; }
 .map { position: absolute; inset: 0; background: #263a2f; }
@@ -204,9 +229,9 @@
 @media (max-width: 620px) {
   .topbar { height: 62px; padding: 0 15px; }.wordmark { font-size: 9px; }.brandLockup img { width: 138px; }.brandLockup i { font-size: 6px; }.brandMark { width: 27px; height: 27px; }.topProgress { gap: 7px; font-size: 7px; }.topProgress > span { display: none; }.soundButton { padding: 6px 8px; }.soundButton i { display: none; }
   .spaceCopy { top: 89px; left: 22px; width: calc(100% - 44px); }.eyebrow { margin-bottom: 12px; font-size: 7px; }.spaceCopy h1 { font-size: clamp(38px,11vw,54px); }.lead { max-width: 300px; margin: 10px 0; font-size: 10px; }.legendRow { font-size: 8px; }.hint { display: none; }
-  .globeStage { top: calc(50% * (1 - var(--globe-progress, 0))); left: calc(50% * (1 - var(--globe-progress, 0))); width: calc(min(80vw,520px) * (1 - var(--globe-progress, 0)) + 100vw * var(--globe-progress, 0)); height: calc(min(80vw,520px) * (1 - var(--globe-progress, 0)) + 100svh * var(--globe-progress, 0)); transform: translate(calc(-50% * (1 - var(--globe-progress, 0))),calc(-50% * (1 - var(--globe-progress, 0)))); }.globe { inset: calc(15% * (1 - var(--globe-progress, 0))); }.orbitOne { width: 105%; }.orbitTwo { height: 109%; }.orbitThree { width: 114%; }.orbitFour { height: 116%; }.orbitSatellite { width: 43px; height: 43px; }.orbitSatellite > svg { width: 42px; }.orbitSatellite > span { font-size: 6px; }.globeInteractionHint { bottom: 8%; font-size: 6px; }.globeTools { right: 16%; }.globeTools button { width: 26px; height: 26px; }.countrySelection { bottom: 20%; width: min(205px,62vw); padding: 9px 11px; }.countrySelection button { min-height: 32px; }.landExplore { top: 72%; max-width: 68vw; justify-content: center; font-size: 8px !important; }.orbitFooter { height: 58px; padding: 0 14px; }.orbitFooter > span:first-child { display: none; }.orbitFooter > div { flex: 1; justify-content: space-around; gap: 4px; }.orbitFooter button { gap: 4px; font-size: 7px; }.footerCoords { display: none; }
+  .globeStage { top: calc(50% * (1 - var(--globe-progress, 0))); left: calc(50% * (1 - var(--globe-progress, 0))); width: calc(min(80vw,520px) * (1 - var(--globe-progress, 0)) + 100vw * var(--globe-progress, 0)); height: calc(min(80vw,520px) * (1 - var(--globe-progress, 0)) + 100svh * var(--globe-progress, 0)); transform: translate(calc(-50% * (1 - var(--globe-progress, 0))),calc(-50% * (1 - var(--globe-progress, 0)))); }.globe { inset: calc(15% * (1 - var(--globe-progress, 0))); }.orbitOne { width: 105%; }.orbitTwo { height: 109%; }.orbitThree { width: 114%; }.orbitFour { height: 116%; }.orbitSatellite { width: 43px; height: 43px; }.orbitSatellite > svg { width: 42px; }.orbitSatellite > span { font-size: 6px; }.countrySelection { bottom: 20%; width: min(205px,62vw); padding: 9px 11px; }.countrySelection button { min-height: 32px; }.landExplore { top: 72%; max-width: 68vw; justify-content: center; font-size: 8px !important; }
   .spaceZoomed .spaceCopy { top: 78px; left: 21px; width: calc(100% - 42px); opacity: 1; }.spaceZoomed .spaceCopy h1 { font-size: 34px; }.spaceZoomed .spaceCopy .lead { display: none; }.spaceZoomed .spaceCopy .legendRow { margin-top: 7px; }.spaceZoomed .globeStage { top: 41%; left: 23%; width: 65vw; opacity: .56; transform: translate(-50%,-50%) scale(.83); }.satelliteCard { top: auto; right: 12px; bottom: 70px; left: 12px; width: auto; max-height: 56svh; transform: none; }.satelliteCard .cardArtWrap { height: 120px; }.satelliteCard > .backButton { top: 12px; left: 14px; }.satelliteArtLarge { width: 128px; height: 92px; }.cardBody { padding: 13px 15px 14px; }.cardBody h2 { margin: 7px 0 5px; font-size: 19px; }.cardBody > p { font-size: 9px; }.specGrid { margin: 9px 0; padding: 8px 0; }.specGrid strong { font-size: 8px; }.useButton { padding: 11px 13px; }.conceptNote { margin-top: 6px; }
-  .globeExpanded { top: 53%; width: 96vw; transform: translate(-50%,-50%); }.departmentPanel { top: 75px; left: 12px; width: min(270px,calc(100vw - 24px)); padding: 11px 12px; }.departmentPanel strong { font-size: 14px; }.departmentPanel > i { font-size: 5px; }.spaceMapMode .globeTools { right: 16px; bottom: 18px; }.spaceMapMode .globeTools button { width: 35px; height: 35px; }
+  .globeExpanded { top: 53%; width: 96vw; transform: translate(-50%,-50%); }.departmentPanel { top: 75px; left: 12px; width: min(270px,calc(100vw - 24px)); padding: 11px 12px; }.departmentPanel strong { font-size: 14px; }.departmentPanel > i { font-size: 5px; }
   .spaceZoomed .spaceCopy { top: 78px; left: 21px; width: calc(100% - 42px); opacity: 1; }.spaceZoomed .spaceCopy h1 { font-size: 34px; }.spaceZoomed .spaceCopy .lead { display: none; }.spaceZoomed .spaceCopy .legendRow { margin-top: 7px; }.spaceZoomed .globeStage { top: 41%; left: 23%; width: 65vw; opacity: .56; transform: translate(-50%,-50%) scale(.83); }.satelliteCard { top: auto; right: 12px; bottom: 70px; left: 12px; width: auto; max-height: 56svh; transform: none; }.satelliteCard .cardArtWrap { height: 120px; }.satelliteCard > .backButton { top: 12px; left: 14px; }.satelliteArtLarge { width: 128px; height: 92px; }.cardBody { padding: 13px 15px 14px; }.cardBody h2 { margin: 7px 0 5px; font-size: 19px; }.cardBody > p { font-size: 9px; }.specGrid { margin: 9px 0; padding: 8px 0; }.specGrid strong { font-size: 8px; }.useButton { padding: 11px 13px; }.conceptNote { margin-top: 6px; }
   .farmScreen { overflow: auto; background: var(--paper); }.mapWrap { position: sticky; z-index: 5; top: 62px; inset: auto; height: 37svh; flex: 0 0 37svh; margin-top: 62px; }.mapLabel { top: 14px; left: 12px; padding: 8px; font-size: 7px; }.voyageBanner { top: 76px; left: 12px; gap: 5px; padding: 8px 9px; }.voyageBanner strong { font-size: 7px; }.voyageBanner small { font-size: 6px; }.zoomBadge { top: 14px; right: 12px; padding: 7px 8px; font-size: 6px; }.mapScale { right: 11px; bottom: 12px; font-size: 8px; }.farmPanel { position: relative; inset: auto; width: 100%; min-width: 0; margin-top: 0; overflow: visible; padding: 76px 20px 70px; }.farmPanelHead { position: absolute; top: 13px; right: 18px; left: 18px; }.missionPill { font-size: 6px; }.questTitle { margin-top: 0; }.questTitle h1 { font-size: 37px; }.questTitle p { max-width: 330px; }.lotForm { margin-top: 17px; }.missionTrack { margin: 17px 0 14px; }.trackStep small { font-size: 6px; }.trackStep > span { width: 27px; height: 27px; font-size: 11px; }.missionCard { padding: 14px; }.mapBottom { position: fixed; height: 37px; padding: 0 13px; font-size: 6px; }.mapBottom span:first-child { max-width: 115px; }.toast { right: 11px; bottom: 44px; left: 11px; max-width: none; font-size: 9px; }
 }
@@ -222,11 +247,27 @@
 .game .farmBack:hover { border-color: #ff4e20; background: rgba(255,78,32,.15); color: #ff4e20 !important; }
 .game .farmBackColombia { top: calc(env(safe-area-inset-top, 0px) + 94px) !important; }
 .game .farmBackGlobal { top: calc(env(safe-area-inset-top, 0px) + 148px) !important; }
-.mapAttribution { position: absolute; z-index: 6; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); left: 68px; padding: 6px 8px; border-radius: 5px; background: rgba(13,22,18,.7); color: rgba(242,241,225,.78); font: 6px var(--mono,monospace); letter-spacing: .06em; }
+.mapAttribution {
+  position: absolute;
+  z-index: 6;
+  bottom: var(--land-attribution-bottom);
+  left: 50%;
+  box-sizing: border-box;
+  height: var(--land-attribution-height);
+  max-width: calc(100% - 16px);
+  width: max-content;
+  padding: 6px 8px;
+  transform: translateX(-50%);
+  border-radius: 5px;
+  background: rgba(13,22,18,.7);
+  color: rgba(242,241,225,.78);
+  font: 6px/10px var(--mono,monospace);
+  letter-spacing: .06em;
+  text-align: center;
+}
 .mapAttribution a { color: inherit; text-decoration: none; }
 .farmScreen :global(.maplibregl-ctrl-top-right) { top: auto; right: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); left: 10px; }
 .farmToolHint { position: absolute; z-index: 12; top: calc(env(safe-area-inset-top, 0px) + 144px); left: 20px; max-width: min(330px,calc(100vw - 40px)); padding: 9px 12px; border: 1px solid rgba(255,78,32,.54); border-radius: 7px; background: rgba(10,17,14,.86); color: #ffe9d1; font: 7px var(--mono,monospace); letter-spacing: .08em; backdrop-filter: blur(8px); }
-.saveLotMapButton { position: absolute; z-index: 12; bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); left: 50%; min-height: 40px; padding: 0 14px; transform: translateX(-50%); border: 1px solid #ff4e20; border-radius: 8px; background: rgba(15,23,18,.93); color: #ff9e51; cursor: pointer; font: 700 8px var(--mono,monospace) !important; letter-spacing: .08em; }
 .saveLotMapButton:hover { background: rgba(255,78,32,.18); color: #ffb24f; }
 @media (max-width: 620px) {
   .farmScreen { overflow: hidden; }
@@ -235,10 +276,9 @@
   .game .farmBack { top: calc(env(safe-area-inset-top, 0px) + 74px); left: 12px; min-height: 34px; padding: 0 9px; border-radius: 5px; font-size: 7px !important; }
   .game .farmBackColombia { top: calc(env(safe-area-inset-top, 0px) + 74px) !important; }
   .game .farmBackGlobal { top: calc(env(safe-area-inset-top, 0px) + 124px) !important; }
-  .mapAttribution { left: 68px; bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); font-size: 5px; }
+  .mapAttribution { font-size: 5px; }
   .farmScreen :global(.maplibregl-ctrl-top-right) { top: auto; right: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); left: 8px; }
   .menuToggle { width: 36px; height: 36px; }
-  .farmToolBubbles > button { width: 132px; height: 38px; }
   .farmToolHint { top: calc(env(safe-area-inset-top, 0px) + 126px); left: 12px; max-width: calc(100vw - 24px); font-size: 6px; }
   .quickMenu { top: calc(100% + 8px); right: 0; gap: 4px; padding: 8px 7px; }
   .quickMenu > button { width: 132px; height: 38px; }
@@ -303,6 +343,8 @@
    instrument borders, and a single signal color for each data product. */
 .game {
   --orange: #ff4e20;
+  --menu-bubble-surface: #11181c;
+  --menu-bubble-border: rgba(174, 191, 199, .2);
   --telemetry: "IBM Plex Mono", "Cascadia Code", Consolas, monospace;
   --future: "Space Grotesk", "Bahnschrift SemiCondensed", "Segoe UI", sans-serif;
 }
@@ -474,7 +516,7 @@
   .satelliteCard .cardArtWrap { height: 145px; }
   .cardControls { height: 38px; margin-bottom: -38px; padding: 0 9px; }
   .cardClose { width: 30px; height: 30px; }
-  .orbitFooter button { gap: 3px; font-size: 6px; }
+
   .cardBody { padding: 11px 14px 13px; }
   .cardBody h2 { margin: 8px 0 5px; font-size: 18px; }
   .specGrid { margin: 8px 0; padding: 7px 0; }
@@ -530,8 +572,8 @@
 }
 .orbitSatellite > svg { width: 47px; height: 36px; filter: drop-shadow(0 2px 7px rgba(0,0,0,.9)); }
 .orbitSatellite > span { color: var(--orange); font-size: 6px; text-shadow: 0 1px 7px #02040a, 0 0 4px #02040a; }
+.satelliteLayer[hidden] { display: none; }
 .spaceMapMode .satelliteLayer { opacity: 0; pointer-events: none; transition: opacity .35s ease; }
-.spaceMapMode .orbitFooter { opacity: 0; pointer-events: none; }
 .spaceMapMode .departmentPanel { z-index: 20; }
 
 .mapNavigation {
@@ -576,24 +618,149 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px 12px;
-  border: 1px solid rgba(88, 205, 235, .14);
-  border-radius: 7px;
-  background: rgba(4, 10, 14, .84);
+  border: 0;
+  border-radius: 0;
+  background: none;
   color: #79d9ef;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
+  box-shadow: none;
   font: 600 9px/1.5 var(--telemetry);
-  backdrop-filter: blur(10px);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 .mapNoticeAfterNavigation { top: calc(env(safe-area-inset-top, 0px) + 174px); }
 .mapNotice button { flex: 0 0 auto; padding: 0; border: 0; background: transparent; color: #79d9ef; cursor: pointer; font-size: 18px; line-height: 1; }
 .farmScreen .mapNoticeAfterNavigation { top: calc(env(safe-area-inset-top, 0px) + 192px); }
+@property --notice-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.mapNoticeGlobal,
+.mapNoticeInside {
+  position: fixed;
+  z-index: 55;
+  top: auto;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 11vh + 28px);
+  left: 50%;
+  display: grid;
+  width: max-content;
+  max-width: min(88vw, 560px);
+  justify-items: center;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  background: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
+  color: #8deaff;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.spaceScreen .mapNoticeGlobal,
+.farmScreen .mapNoticeInside {
+  position: absolute;
+  inset: calc(env(safe-area-inset-top, 0px) + 88px) env(safe-area-inset-right, 0px) auto auto;
+  width: clamp(168px, 20vw, 238px);
+  margin: 0;
+  padding: 0;
+  grid-template: 14px minmax(26px, auto) / minmax(0, 1fr);
+  place-items: stretch;
+  gap: 0;
+  transform: none;
+}
+:is(.mapNoticeGlobal, .mapNoticeInside) .mapNoticePrompt,
+:is(.mapNoticeGlobal, .mapNoticeInside) .mapNoticeContext {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 0;
+  padding: 0 10px;
+  border: 1px solid #6cc9dd;
+  border-radius: 0;
+}
+:is(.mapNoticeGlobal, .mapNoticeInside) .mapNoticePrompt { padding-block: 3px; border-top: 0; background: #0c1e27 !important; }
+:is(.mapNoticeGlobal, .mapNoticeInside) .mapNoticePrompt::before { content: none; }
+:is(.mapNoticeGlobal, .mapNoticeInside) .mapNoticePrompt button { right: 5px; font-size: 12px; pointer-events: auto; }
+@media (max-width: 620px) {
+  .spaceScreen .mapNoticeGlobal,
+  .farmScreen .mapNoticeInside { top: calc(env(safe-area-inset-top, 0px) + 70px); }
+}
+.globeAttribution {
+  position: absolute;
+  z-index: 6;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 4px);
+  left: var(--explore-edge-left);
+  color: #bdc8c2;
+  font: 8px var(--telemetry, monospace);
+  text-shadow: 0 1px 4px #000;
+}
+.mapNoticePrompt {
+  position: relative;
+  isolation: isolate;
+  z-index: 0;
+  display: grid;
+  width: min(66vw, 292px);
+  min-height: 26px;
+  max-width: 100%;
+  place-items: center;
+  padding: 4px 15px;
+  border: 1px solid rgba(104, 219, 245, .8);
+  background: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  color: #8deaff;
+  font: 700 8px/1.1 var(--telemetry);
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  text-shadow: none;
+}
+.mapNoticePrompt::before {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  padding: 1px;
+  background: conic-gradient(from var(--notice-angle, 0deg), transparent 0deg 306deg, rgba(169, 247, 255, .1) 326deg, #16cce9 343deg, transparent 358deg);
+  content: "";
+  animation: noticePerimeter 3.8s linear infinite;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  clip-path: inherit;
+  pointer-events: none;
+}
+.mapNoticeContext {
+  display: grid;
+  width: min(48vw, 220px);
+  min-height: 28px;
+  place-items: center;
+  overflow: hidden;
+  padding: 4px 14px;
+  border: 2px solid #48d9f2;
+  background: #f7fdff !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  color: #168ba7;
+  font: 700 9px/1.2 var(--telemetry);
+  letter-spacing: .12em;
+  text-align: center;
+  text-shadow: none;
+  text-transform: uppercase;
+  box-shadow: none;
+  pointer-events: auto;
+}
+.mapNoticePrompt button { position: absolute; top: 50%; right: 12px; flex: 0 0 auto; padding: 0; border: 0; background: transparent; color: #8deaff; cursor: pointer; font-size: 17px; line-height: 1; transform: translateY(-50%); }
+@keyframes noticePerimeter { to { --notice-angle: 360deg; } }
+.farmNavigation { pointer-events: none; }
 .departmentCard {
   position: absolute;
   z-index: 24;
-  bottom: 24px;
-  left: clamp(14px, 3vw, 28px);
+  bottom: var(--explore-dock-bottom);
+  left: var(--explore-edge-left);
+  box-sizing: border-box;
   display: grid;
-  width: min(338px, calc(100vw - 98px));
+  width: min(338px, calc(100vw - 270px));
   gap: 8px;
   padding: 15px;
   border: 1px solid rgba(255, 78, 32, .46);
@@ -601,7 +768,7 @@
   background: linear-gradient(120deg, rgba(255, 78, 32, .08), transparent 52%), rgba(7, 12, 13, .91);
   box-shadow: 0 18px 48px rgba(0, 0, 0, .4), inset 0 1px rgba(255, 255, 255, .04);
   backdrop-filter: blur(14px);
-  animation: cardIn .28s ease both;
+  animation: toastIn .28s ease both;
 }
 .departmentCard > span { color: #9ba69f; font: 700 7px var(--telemetry); letter-spacing: .1em; }
 .departmentCard > span { padding-right: 38px; }
@@ -618,7 +785,7 @@
   padding: 0;
   border: 1px solid rgba(255, 78, 32, .68);
   border-radius: 50%;
-  background: rgba(3, 6, 8, .94);
+  background: transparent;
   color: var(--orange);
   cursor: pointer;
   font: 500 18px/1 var(--future);
@@ -652,96 +819,289 @@
   .mapNotice { top: calc(env(safe-area-inset-top, 0px) + 84px); width: min(290px, calc(100vw - 28px)); padding: 9px 10px; font-size: 8px; }
   .mapNoticeAfterNavigation { top: calc(env(safe-area-inset-top, 0px) + 162px); }
   .farmScreen .mapNoticeAfterNavigation { top: calc(env(safe-area-inset-top, 0px) + 166px); }
-  .departmentCard { bottom: 16px; gap: 7px; padding: 12px; }
+  .departmentCard { width: min(270px, calc(100vw - 124px)); gap: 7px; padding: 12px; }
   .departmentCard > strong { font-size: 14px; }
   .departmentCard > p { font-size: 9px; }
   .departmentCard > button { min-height: 40px; font-size: 10px; font-weight: 400; }
 }
 
-/* Keep every satellite detail on one card without an inner scroll area. */
-.spaceScreen .satelliteCard {
-  top: calc(50% + 8px);
-  display: flex;
-  height: min(78svh, 620px);
-  flex-direction: column;
-  max-height: calc(100svh - 132px);
-  overflow: hidden;
+.viewerActionsExplore {
+  right: var(--explore-edge-right);
+  bottom: var(--explore-dock-bottom);
+  grid-template-columns: var(--explore-dock-width);
+  grid-auto-rows: var(--explore-dock-row);
+  gap: var(--explore-dock-gap);
 }
-.spaceScreen .cardControls { position: relative; flex: 0 0 42px; }
-.spaceScreen .cardArtWrap,
-.spaceScreen .satelliteCard .cardArtWrap {
-  min-height: 0;
-  flex: 2.5 1 0;
-  height: auto;
-}
-.spaceScreen .cardBody {
-  min-height: 0;
-  flex: 1 1 0;
-  padding: 10px 15px 12px;
-  overflow: hidden;
-}
-.spaceScreen .cardTitleRow {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-  gap: 7px;
-  margin-bottom: 7px;
-  white-space: nowrap;
-}
-.spaceScreen .signalDot {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 7px;
-  align-self: center;
-  border-radius: 50%;
-  background: var(--satellite-accent);
-  box-shadow: 0 0 9px color-mix(in srgb, var(--satellite-accent) 55%, transparent);
-}
-.spaceScreen .cardTag {
-  flex: 0 1 auto;
-  overflow: hidden;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--satellite-accent);
-  font-size: 6px;
-  letter-spacing: .035em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.spaceScreen .cardBody h2 { min-width: 0; margin: 0; overflow: hidden; color: #f4f3ed; font-size: 12px; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
-.spaceScreen .cardBody > p { font-size: 9px; line-height: 1.42; }
-.spaceScreen .specGrid { margin: 5px 0 0; padding: 5px 0 0; }
-.spaceScreen .specGrid strong { font-size: 8px; }
+.viewerActionsExplore > button { width: 100%; min-height: var(--explore-dock-row); }
 @media (max-width: 620px) {
-  .spaceScreen .satelliteCard { top: calc(50% + 4px); height: min(78svh, 620px); max-height: calc(100svh - 126px); }
-  .spaceScreen .cardControls { flex-basis: 38px; }
-  .spaceScreen .satelliteCard .cardArtWrap { flex: 2.5 1 0; height: auto; }
-  .spaceScreen .cardBody { padding: 8px 12px 9px; }
-  .spaceScreen .cardTitleRow { gap: 5px; margin-bottom: 5px; }
-  .spaceScreen .cardTag { font-size: 5.5px; }
-  .spaceScreen .cardBody h2 { font-size: 10px; line-height: 1.08; }
-  .spaceScreen .cardBody > p { font-size: 8px; line-height: 1.35; }
-  .spaceScreen .specGrid { margin: 4px 0 0; padding: 4px 0 0; }
-  .spaceScreen .specGrid small { font-size: 6px; }
-  .spaceScreen .specGrid strong { font-size: 7px; }
+  .game { --explore-dock-width: 44px; --explore-dock-gap: 4px; --explore-zoom-size: 26px; }
+  .viewerActionsExplore > button span { font-size: 8px; }
 }
 
-.cardImageButton {
+/* A focused satellite stays in the foreground while its associated data stays alongside it. */
+.satelliteFocus {
+  position: fixed;
+  z-index: 100;
+  top: calc(50% + 13px);
+  right: clamp(24px, 5vw, 76px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(30px, 4.5vw, 64px) clamp(242px, 28vw, 320px);
+  align-items: center;
+  width: min(920px, calc(100% - 2 * clamp(24px, 5vw, 76px)));
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.satelliteStage {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
+  height: clamp(220px, 47svh, 375px);
+  pointer-events: auto;
+}
+.satelliteSelector {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 36px;
+  justify-self: center;
+  align-items: center;
+  width: min(100%, 280px);
+  padding: 2px;
+  border: 1px solid color-mix(in srgb, var(--satellite-accent) 65%, #6d777c);
+  border-radius: 999px;
+  background: #101820;
+  color: #f4f3ed;
+}
+.satelliteSelector strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: 650 14px/1.1 var(--future, sans-serif);
+  text-align: center;
+}
+.satelliteSelector button {
+  display: grid;
+  min-height: 34px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.satelliteSelector button:hover { background: #2b343c; }
+.satelliteSelector button:focus-visible { outline: 2px solid var(--satellite-accent); outline-offset: -2px; }
+.satelliteSelector svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.6;
+}
+.satelliteStageCaption {
+  margin: 0;
+  color: #d5ddd6;
+  font: 11px var(--telemetry, monospace);
+  text-align: center;
+  text-shadow: 0 2px 8px #000;
+  pointer-events: none;
+}
+.satelliteConnector {
+  position: relative;
+  z-index: 1;
+  height: 1px;
+  margin-left: -30px;
+  background: var(--satellite-accent);
+  box-shadow: 0 0 10px var(--satellite-accent);
+}
+.satelliteConnector::before {
   position: absolute;
-  inset: 0;
+  top: 50%;
+  left: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--satellite-accent);
+  box-shadow: 0 0 10px var(--satellite-accent);
+  content: "";
+  transform: translate(-50%, -50%);
+}
+.satelliteFocus .satelliteCard {
+  --satellite-accent: inherit;
+  position: relative;
+  inset: auto;
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  align-self: center;
+  min-height: 0;
+  max-height: none;
+  overflow: clip;
+  border: 1px solid #43505a;
+  border-radius: 14px;
+  background: #111b23;
+  box-shadow: 0 16px 44px #05090ba8;
+  transform: none;
+  animation: none;
+  pointer-events: auto;
+}
+.satelliteFocus .cardControls {
+  flex: none;
+  height: 35px;
+  margin: 0;
+  padding: 3px 8px 3px 12px;
+  background: #111b23;
+  pointer-events: auto;
+}
+.satelliteFocus .cardControls .backButton { font-size: 9px !important; }
+.satelliteFocus .cardClose {
+  width: 25px;
+  height: 25px;
+  font-size: 16px;
+  box-shadow: none;
+}
+.satelliteFocus .cardBody { flex: none; padding: 10px 12px 9px; }
+.satelliteFocus .cardTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.satelliteFocus .cardTag {
+  flex: 0 1 34%;
+  padding: 3px 4px;
+  border: 1px solid var(--satellite-accent);
+  border-radius: 2px;
+  color: var(--satellite-accent);
+  font: 600 8px/1.3 var(--telemetry, monospace);
+  letter-spacing: .02em;
+  overflow-wrap: anywhere;
+}
+.satelliteTitleSeparator { flex: none; color: var(--satellite-accent); }
+.satelliteFocus .cardBody h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: #f4f3ed;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font: 600 clamp(11px, 1.05vw, 13px)/1.25 var(--future, sans-serif);
+  text-transform: uppercase;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+.satelliteFocus .cardBody > p {
+  margin: 0;
+  color: #e0e5df;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  font: 11px/1.4 var(--future, sans-serif);
+}
+.satelliteFocus .specGrid { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); margin: 7px 0 0; padding: 6px 0 0; border-bottom: 0; }
+.satelliteFocus .specGrid div { min-width: 0; align-content: start; gap: 3px; }
+.satelliteFocus .specGrid small { color: #a7b7bf; font-size: 8px; }
+.satelliteFocus .specGrid strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: #eaf0f2;
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+.satelliteReferencePhoto {
+  position: relative;
+  display: block;
+  width: calc(100% - 16px);
+  flex: none;
+  height: clamp(98px, 18svh, 142px);
+  margin: 0 8px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #2d3c47;
+  border-radius: 7px;
+  background: #080d11;
+  cursor: zoom-in;
+}
+.satelliteReferencePhoto span {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: #070a0cee;
+  color: #f4f3ed;
+  font: 10px var(--future, sans-serif);
+}
+.satelliteReferencePhoto:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--satellite-accent);
+  outline-offset: -3px;
+}
+@media (max-width: 680px) {
+  .satelliteFocus {
+    right: 8px;
+    grid-template-columns: minmax(0, 1fr) clamp(10px, 3vw, 25px) minmax(0, 53%);
+    width: calc(100% - 16px);
+  }
+  .satelliteStage { height: min(49svh, 245px); }
+  .satelliteSelector { grid-template-columns: 27px minmax(0, 1fr) 27px; }
+  .satelliteSelector strong { font-size: 10px; }
+  .satelliteSelector button { min-height: 28px; }
+  .satelliteStageCaption { font-size: 9px; }
+  .satelliteConnector { margin-left: -10px; }
+  .satelliteFocus .satelliteCard { border-radius: 12px; }
+  .satelliteFocus .cardControls { gap: 4px; padding: 4px 6px 4px 8px; }
+  .satelliteFocus .cardControls .backButton { gap: 4px; font-size: 9px !important; }
+  .satelliteFocus .cardClose { flex: 0 0 25px; }
+  .satelliteReferencePhoto { height: clamp(68px, 15svh, 100px); }
+  .satelliteFocus .cardBody { padding: 8px 10px; }
+  .satelliteFocus .cardTitleRow { gap: 5px; }
+  .satelliteFocus .cardTag { padding: 4px; font-size: 8px; }
+  .satelliteFocus .cardBody h2 { font-size: 10px; }
+  .satelliteFocus .specGrid { gap: 6px; }
+}
+@media (max-height: 600px) {
+  .satelliteFocus {
+    top: calc(env(safe-area-inset-top, 0px) + 66px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+    height: auto;
+    transform: none;
+  }
+}
+
+@media (max-width: 360px) {
+  .satelliteFocus .cardBody { padding: 6px; }
+  .satelliteFocus .cardBody h2 { font-size: 9px; }
+  .satelliteFocus .specGrid strong { font-size: 8.5px; }
+  .satelliteFocus .cardBody > p { line-height: 1.29; }
+  .satelliteFocus .specGrid { margin-top: 6px; padding: 4px 0; }
+}
+@media (max-width: 360px) and (max-height: 600px) {
+  .satelliteFocus {
+    top: calc(env(safe-area-inset-top, 0px) + 62px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 5px);
+  }
+}
+
+.satelliteModelFrame {
   display: block;
   width: 100%;
   height: 100%;
-  padding: 0;
   border: 0;
-  background: #000;
-  cursor: zoom-in;
 }
-.cardImageButton:focus-visible { outline: 2px solid var(--satellite-accent); outline-offset: -3px; }
+.quickMenuSatellites .quickBubbleIcon > .satelliteArt {
+  width: 38.667px;
+  height: auto;
+  object-fit: contain;
+}
 .photoLightbox {
   position: fixed;
-  z-index: 90;
+  z-index: 120;
   inset: 0;
   display: grid;
   place-items: center;
@@ -753,6 +1113,7 @@
 @keyframes photoLightboxIn { from { opacity: 0; } to { opacity: 1; } }
 .photoLightboxPanel {
   display: grid;
+  border-radius: 16px;
   width: min(92vw, 900px);
   height: min(82svh, 820px);
   grid-template-rows: 44px minmax(0, 1fr) 44px;
@@ -849,4 +1210,3 @@
   .cardControls { height: 38px; margin: 0; padding: 0 9px; }
   .satelliteCard .cardArtWrap { height: 145px; }
 }
-
