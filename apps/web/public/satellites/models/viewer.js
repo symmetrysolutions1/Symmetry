@@ -360,11 +360,11 @@ const catalog = {
       "min": [
         -9.372,
         0,
-        -7.490308465561131
+        -9
       ],
       "max": [
-        9.372,
-        11.645284086951088,
+        11.3,
+        25.1,
         7.490308465561131
       ]
     },
@@ -607,6 +607,12 @@ const catalog = {
         1.0361852365316013
       ]
     }
+  },
+  "almacenamiento": {
+    "view": [0.58, 0.9, 0.72],
+    "bounds": {"min": [-1.72, -0.12, -1.2], "max": [1.72, 2.5, 1.2]},
+    "directory": "/land/models/",
+    "poster": "/land/models/almacenamiento.svg"
   }
 };
 
@@ -700,6 +706,67 @@ function upload(bytes){
   }));
   gl.bindVertexArray(null);
 }
+function uploadExtraMesh(positions,normals,colors,metallicFactor,roughnessFactor){
+  const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+  for(const [name,values,size] of [['p',positions,3],['n',normals,3],['color',colors,4]]){
+    const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(values),gl.STATIC_DRAW);buffers.push(buffer);
+    const location=program.attrib[name];gl.enableVertexAttribArray(location);
+    gl.vertexAttribPointer(location,size,gl.FLOAT,false,0,0);
+  }
+  meshes.push({vao,vertices:positions.length/3,mat:{baseColorFactor:[1,1,1],metallicFactor,roughnessFactor}});
+  gl.bindVertexArray(null);
+}
+function addHouseFacade(){
+  const positions=[],normals=[],colors=[];
+  const triangle=(a,b,c,color)=>{
+    const u=b.map((value,index)=>value-a[index]),v=c.map((value,index)=>value-a[index]);
+    const n=norm(cross(u,v));
+    for(const point of [a,b,c]){positions.push(...point);normals.push(...n);colors.push(...color,1);}
+  };
+  const rectangle=(left,right,bottom,top,z,color)=>{
+    const a=[left,bottom,z],b=[right,bottom,z],c=[right,top,z],d=[left,top,z];
+    triangle(a,b,c,color);triangle(a,c,d,color);
+  };
+  const wall=[.17,.58,.9],frame=[.08,.17,.22],glass=[.08,.27,.37];
+  rectangle(-8.58,-1.92,2.78,5.7,6.85,wall);
+  rectangle(1.92,8.58,2.78,5.7,6.85,wall);
+  for(const x of [-6.3,-2.1,2.1,6.3]){
+    rectangle(x-.83,x+.83,6.13,7.29,6.88,frame);
+    rectangle(x-.61,x+.61,6.32,7.08,6.91,glass);
+    rectangle(x-.035,x+.035,6.32,7.08,6.94,frame);
+  }
+  uploadExtraMesh(positions,normals,colors,0,.9);
+}
+function addHouseSilo(){
+  const positions=[],normals=[],colors=[];
+  const triangle=(a,b,c,color)=>{
+    const u=b.map((value,index)=>value-a[index]),v=c.map((value,index)=>value-a[index]);
+    const n=norm(cross(u,v));
+    for(const point of [a,b,c]){positions.push(...point);normals.push(...n);colors.push(...color,1);}
+  };
+  const x=8,z=-5.7,sides=20,scale=2;
+  const ring=(radius,height,angle)=>[x+Math.cos(angle)*radius*scale,height*scale,z+Math.sin(angle)*radius*scale];
+  const bands=[
+    [.15,10.8,1.55,1.55,[.48,.56,.59]],
+    [2.45,2.58,1.61,1.61,[.31,.38,.41]],
+    [5.35,5.48,1.61,1.61,[.31,.38,.41]],
+    [8.25,8.38,1.61,1.61,[.31,.38,.41]],
+    [10.78,10.98,1.65,1.65,[.33,.41,.44]],
+    [10.98,11.22,1.65,1.56,[.54,.62,.65]],
+    [11.22,11.84,1.56,1.2,[.54,.62,.65]],
+    [11.84,12.35,1.2,.6,[.54,.62,.65]],
+    [12.35,12.55,.6,.08,[.54,.62,.65]],
+  ];
+  for(const [bottom,top,lower,upper,base] of bands)for(let index=0;index<sides;index++){
+    const start=index*Math.PI*2/sides,end=(index+1)*Math.PI*2/sides;
+    const tint=index%5===0?1.12:index%3===0?.91:1;
+    const color=base.map(value=>value*tint);
+    const a=ring(lower,bottom,start),b=ring(lower,bottom,end),c=ring(upper,top,end),d=ring(upper,top,start);
+    triangle(a,c,b,color);triangle(a,d,c,color);
+  }
+  uploadExtraMesh(positions,normals,colors,.65,.42);
+}
 function reset(){
   const [x,y,z]=norm(model.view);
   yaw=Math.atan2(x,y);pitch=Math.asin(z);zoom=1;
@@ -719,10 +786,11 @@ function render(){
   const u=program.uniform;
   gl.uniform3fv(u.right,right);gl.uniform3fv(u.up,up);gl.uniform3fv(u.back,back);gl.uniform3fv(u.center,center);
   gl.uniform3f(u.scale,scale*h/w,scale,.93/radius);
-  for(const {vao,index,mat} of meshes){
+  for(const {vao,index,vertices,mat} of meshes){
     gl.bindVertexArray(vao);gl.uniform3fv(u.base,mat.baseColorFactor.slice(0,3));
     gl.uniform1f(u.metal,mat.metallicFactor);gl.uniform1f(u.rough,mat.roughnessFactor);
-    gl.drawElements(gl.TRIANGLES,index.count,index.componentType,0);
+    if(index)gl.drawElements(gl.TRIANGLES,index.count,index.componentType,0);
+    else gl.drawArrays(gl.TRIANGLES,0,vertices);
   }
 }
 function renderSoon(){if(!frame)frame=requestAnimationFrame(render);}
@@ -765,7 +833,7 @@ async function loadModel() {
   }
   model = catalog[slug];
   const assetPath = (model.directory ?? './') + slug;
-  $('poster').src = assetPath + '.png';
+  $('poster').src = model.poster ?? assetPath + '.png';
   $('poster').hidden = false;
   try {
     if (!gl) throw new Error('WebGL 2 no disponible');
@@ -773,6 +841,7 @@ async function loadModel() {
     const response = await fetch(assetPath + '.glb');
     if (!response.ok) throw new Error('No se pudo cargar el modelo');
     upload(new Uint8Array(await response.arrayBuffer()));
+    if(slug==='casa-finca'){addHouseFacade();addHouseSilo();}
     center = model.bounds.min.map((v,k) => (v + model.bounds.max[k]) / 2);
     radius = Math.hypot(...model.bounds.max.map((v,k) => (v - model.bounds.min[k]) / 2));
     canvas.hidden = false;

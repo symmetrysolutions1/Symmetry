@@ -10,7 +10,7 @@ type Accessor = {
   min?: number[];
   max?: number[];
 };
-export type MeshData = { buffer: WebGLBuffer; vertices: number; diameter: number; center: number[] };
+export type MeshData = { buffer: WebGLBuffer; vertices: number; diameter: number; center: number[]; size: number[] };
 type Position = { x: number; y: number; radius: number };
 
 const vertexShader = `#version 300 es
@@ -78,7 +78,28 @@ function createProgram(gl: WebGL2RenderingContext) {
   }
 }
 
-export async function loadLandModel(gl: WebGL2RenderingContext, name: string, signal: AbortSignal): Promise<MeshData> {
+function softenLandMeshNormals(data: Float32Array) {
+  const joined = new Map<string, [number, number, number, number]>();
+  const keyAt = (offset: number) => [0, 1, 2, 6, 7, 8]
+    .map((axis) => Math.round(data[offset + axis] * 1000)).join(":");
+  for (let offset = 0; offset < data.length; offset += 9) {
+    const key = keyAt(offset);
+    const normal = joined.get(key) ?? [0, 0, 0, 0];
+    for (let axis = 0; axis < 3; axis++) normal[axis] += data[offset + axis + 3];
+    normal[3]++;
+    joined.set(key, normal);
+  }
+  for (let offset = 0; offset < data.length; offset += 9) {
+    const normal = joined.get(keyAt(offset));
+    if (!normal || normal[3] < 2) continue;
+    const length = Math.hypot(normal[0], normal[1], normal[2]) || 1;
+    const blended = [0, 1, 2].map((axis) => data[offset + axis + 3] * .45 + normal[axis] / length * .55);
+    const blendedLength = Math.hypot(...blended) || 1;
+    for (let axis = 0; axis < 3; axis++) data[offset + axis + 3] = blended[axis] / blendedLength;
+  }
+}
+
+export async function loadLandModel(gl: WebGL2RenderingContext, name: string, signal: AbortSignal, meshIndex?: number): Promise<MeshData> {
   const response = await fetch("/land/models/" + name + ".glb", { signal });
   if (!response.ok) throw new Error("No se pudo cargar el modelo " + name);
   const file = await response.arrayBuffer();
@@ -94,7 +115,7 @@ export async function loadLandModel(gl: WebGL2RenderingContext, name: string, si
   const minimum = [Infinity, Infinity, Infinity];
   const maximum = [-Infinity, -Infinity, -Infinity];
   const start = (id: number) => 28 + jsonSize + (document.bufferViews[document.accessors[id].bufferView].byteOffset ?? 0);
-  const primitives = document.meshes.flatMap((mesh) => mesh.primitives);
+  const primitives = document.meshes.flatMap((mesh, index) => meshIndex === undefined || index === meshIndex ? mesh.primitives : []);
   // The Land GLBs use identity node transforms and tightly packed vertex data.
   const data = new Float32Array(primitives.reduce((count, item) => count + document.accessors[item.indices].count, 0) * 9);
   let offset = 0;
@@ -119,6 +140,7 @@ export async function loadLandModel(gl: WebGL2RenderingContext, name: string, si
       offset += 9;
     }
   }
+  softenLandMeshNormals(data);
   const buffer = gl.createBuffer();
   if (!buffer) throw new Error("No se pudo reservar memoria para " + name);
   const previous = gl.getParameter(gl.ARRAY_BUFFER_BINDING) as WebGLBuffer | null;
@@ -126,7 +148,8 @@ export async function loadLandModel(gl: WebGL2RenderingContext, name: string, si
   gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
   gl.bindBuffer(gl.ARRAY_BUFFER, previous);
   const center = minimum.map((value, axis) => (value + maximum[axis]) / 2);
-  return { buffer, vertices: data.length / 9, diameter: Math.hypot(...maximum.map((value, axis) => value - minimum[axis])), center };
+  const size = maximum.map((value, axis) => value - minimum[axis]);
+  return { buffer, vertices: data.length / 9, diameter: Math.hypot(...size), center, size };
 }
 
 function findPosition(point: Point, radius: number, placed: Position[], width: number, height: number): Position | undefined {
@@ -231,7 +254,7 @@ export function createLandMapModels(map: MapLibre, canvas: HTMLCanvasElement) {
     },
     dispose() {
       controller.abort();
-      map.off("render", requestFrame);
+      map?.off?.("render", requestFrame);
       if (frame) cancelAnimationFrame(frame);
       for (const mesh of meshes.values()) gl.deleteBuffer(mesh.buffer);
       gl.deleteProgram(program);
