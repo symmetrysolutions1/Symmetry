@@ -39,6 +39,7 @@ export type Plot = {
   width?: number;
   depth?: number;
 };
+export type LandResource = { id: string; kind: "forest" | "water"; name: string; points: Coordinate[] };
 type Movement = { id: string; farmId: string; concept: string; amount: number };
 export type ExportStage = "bodega" | "logistica" | "puerto" | "mar" | "exportado";
 export type Harvest = {
@@ -51,8 +52,8 @@ export type Harvest = {
   exportStage?: ExportStage;
   euReservation?: { id: string; destination: "Unión Europea"; reservedAt: string };
 };
-export type Land = { farms: Farm[]; plots: Plot[]; movements: Movement[]; notes: { id: string; text: string }[]; harvests: Harvest[] };
-export const emptyLand: Land = { farms: [], plots: [], movements: [], notes: [], harvests: [] };
+export type Land = { farms: Farm[]; plots: Plot[]; resources: LandResource[]; movements: Movement[]; notes: { id: string; text: string }[]; harvests: Harvest[] };
+export const emptyLand: Land = { farms: [], plots: [], resources: [], movements: [], notes: [], harvests: [] };
 export function createFarm(center: Coordinate, count: number, relief?: FarmRelief, width = 100, depth = 100, bearing = 0): Farm {
   const farm = { center, name: `Finca ${count + 1}`, id: crypto.randomUUID(), improvements: [], relief, width, depth, bearing };
   return { ...farm, boundary: rectangle(farm, -width / 2, -depth / 2, width, depth) };
@@ -173,7 +174,7 @@ export function animalStructureFootprint(farm: Farm, structure: FarmStructure): 
   return rectangle(farm, east - build.width / 2, north - build.depth / 2, build.width, build.depth);
 }
 
-export function farmStructureError(farm: Farm, point: Coordinate, plots: Plot[], build: LivestockBuild) {
+export function farmStructureError(farm: Farm, point: Coordinate, plots: Plot[], build: { id: LivestockBuild["id"]; width: number; depth: number }) {
   const [x, y] = toFarmMeters(farm, point);
   const halfWidth = build.width / 2, halfDepth = build.depth / 2;
   const footprint = rectangle(farm, x - halfWidth, y - halfDepth, build.width, build.depth);
@@ -388,7 +389,7 @@ function farmGrid(farm: Farm): Feature<MultiLineString> {
   return { type: "Feature", properties: { kind: "farm-grid" }, geometry: { type: "MultiLineString", coordinates: lines } };
 }
 
-export function landFeatures(land: Land, selected?: Plot, draft?: Coordinate[], harvestIds: string[] = [], farmDraft?: Coordinate[]): FeatureCollection<Polygon | MultiLineString | LineString | Point> {
+export function landFeatures(land: Land, selected?: Plot, draft?: Coordinate[], harvestIds: string[] = [], farmDraft?: Coordinate[], resourceDraft?: LandResource["kind"]): FeatureCollection<Polygon | MultiLineString | LineString | Point> {
   const features: FeatureCollection<Polygon | MultiLineString | LineString | Point>["features"] = [];
   for (const farm of land.farms) {
     features.push(polygon(farmBoundary(farm), "farm"));
@@ -398,6 +399,12 @@ export function landFeatures(land: Land, selected?: Plot, draft?: Coordinate[], 
       if (!spec || !structure.location.every(Number.isFinite)) continue;
       features.push(polygon(animalStructureFootprint(farm, structure), "animal"));
     }
+  }
+  for (const resource of land.resources ?? []) features.push(polygon(resource.points, `resource-${resource.kind}`));
+  if (resourceDraft && draft?.length) {
+    const kind = `resource-draft-${resourceDraft}`;
+    if (draft.length >= 3) features.push(polygon(draft, kind));
+    else if (draft.length === 2) features.push({ type: "Feature", properties: { kind }, geometry: { type: "LineString", coordinates: draft } });
   }
   if (farmDraft && farmDraft.length >= 3) {
     features.push(polygon(farmDraft, "farm-edit"));
@@ -412,8 +419,8 @@ export function landFeatures(land: Land, selected?: Plot, draft?: Coordinate[], 
     for (const point of draft) {
       features.push({ type: "Feature", properties: { kind: "vertex" }, geometry: { type: "Point", coordinates: point } });
     }
-    if (draft.length >= 3) features.push(polygon(draft, "draft"));
-    else if (draft.length === 2) {
+    if (draft.length >= 3 && !resourceDraft) features.push(polygon(draft, "draft"));
+    else if (draft.length === 2 && !resourceDraft) {
       features.push({ type: "Feature", properties: { kind: "draft" }, geometry: { type: "LineString", coordinates: draft } });
     }
   }

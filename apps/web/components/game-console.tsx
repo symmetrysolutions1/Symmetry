@@ -14,7 +14,16 @@ import styles from "./game-console.module.css";
 
 type SatelliteId = "terra" | "noaa20" | "sentinel2" | "sentinel1" | "noaa21" | "aqua" | "suomiNpp" | "goes19" | "gpmCore";
 type Screen = "orbit" | "satellite" | "farm";
-type GlobeCenterRequest = { kind: "global" } | { kind: "gps"; coordinates: [number, number] };
+type GlobeCenterRequest = { kind: "global" } | { kind: "gps"; coordinates: [number, number] } | { kind: "city"; coordinates: [number, number] };
+
+const quickCities: Array<{ name: string; coordinates: [number, number] }> = [
+  { name: "Bogotá", coordinates: [-74.0721, 4.711] }, { name: "Cali", coordinates: [-76.532, 3.4516] },
+  { name: "Medellín", coordinates: [-75.5636, 6.2518] }, { name: "Barranquilla", coordinates: [-74.7813, 10.9685] },
+  { name: "Cartagena", coordinates: [-75.5144, 10.391] }, { name: "Bucaramanga", coordinates: [-73.1198, 7.1193] },
+  { name: "Palmira", coordinates: [-76.3036, 3.5394] }, { name: "Jamundí", coordinates: [-76.5386, 3.2607] },
+  { name: "Cartago", coordinates: [-75.9117, 4.7464] }, { name: "Pereira", coordinates: [-75.6961, 4.8143] },
+  { name: "Manizales", coordinates: [-75.5174, 5.0703] }, { name: "Santa Marta", coordinates: [-74.199, 11.2408] },
+];
 export type CountrySelection = { name: string; code?: string; coordinates: [number, number] };
 export type DepartmentSelection = { name: string; code: string; coordinates: [number, number] };
 type EarthClickEvent = { point: { x: number; y: number }; lngLat: { lng: number; lat: number } };
@@ -69,6 +78,21 @@ function exploreCameraHeight(map: MapLibreMap, minimumHeight = EXPLORE_MINIMUM_H
 
 function landCameraHeight(map: MapLibreMap) {
   return exploreCameraHeight(map, LAND_MINIMUM_HEIGHT_METERS);
+}
+
+function fitNoticePrompt(element: HTMLSpanElement | null, reset = true) {
+  const text = element?.firstChild;
+  if (!element || !text || text.nodeType !== Node.TEXT_NODE) return;
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  const initialSize = reset ? 11 : Number.parseFloat(element.style.fontSize) || 11;
+  for (let size = initialSize; size >= 4.5; size -= .1) {
+    element.style.fontSize = `${size}px`;
+    const lineTops = new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top)));
+    const style = window.getComputedStyle(element);
+    const availableHeight = element.clientHeight - Number.parseFloat(style.paddingTop) - Number.parseFloat(style.paddingBottom);
+    if (lineTops.size <= 4 && range.getBoundingClientRect().height <= availableHeight + .5) break;
+  }
 }
 
 function setDepartmentHighlight(map: EarthMap, name?: string) {
@@ -1251,6 +1275,8 @@ function Globe({
     departmentReliefLayerRef.current?.setFeature(null);
     if (centerRequest.kind === "gps") {
       map.flyTo({ center: centerRequest.coordinates, zoom: 5.6, pitch: 0, duration: 900 });
+    } else if (centerRequest.kind === "city") {
+      map.flyTo({ center: centerRequest.coordinates, zoom: 10.5, pitch: 0, duration: 1100 });
     } else {
       map.flyTo({ center: [-73.7, 4.2], zoom: 1.2, pitch: 0, duration: 1500 });
     }
@@ -1347,12 +1373,16 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   const [hillshadeVisible, setHillshadeVisible] = useState(false);
   const [placeLabelsVisible, setPlaceLabelsVisible] = useState(true);
   const [centerRequest, setCenterRequest] = useState<GlobeCenterRequest | null>(null);
+  const [cityQuery, setCityQuery] = useState("");
   const [gpsCoordinates, setGpsCoordinates] = useState<[number, number] | null>(null);
   const [notice, setNotice] = useState("");
   const [mapReady, setMapReady] = useState(false);
   const [altitudeMap, setAltitudeMap] = useState<MapLibreMap | null>(null);
+  const [landCameraAltitude, setLandCameraAltitude] = useState<number | null>(null);
   const [farmToolMessage, setFarmToolMessage] = useState("");
   const [landReturnUrl, setLandReturnUrl] = useState<string | null>(null);
+  const globalNoticePromptRef = useRef<HTMLSpanElement>(null);
+  const landNoticePromptRef = useRef<HTMLSpanElement>(null);
   const farmCenter = selectedDepartment?.coordinates ?? selectedCountry?.coordinates ?? defaultFarmCenter;
   const [landMenuAnchor, setLandMenuAnchor] = useState<HTMLDivElement | null>(null);
   const mapElement = useRef<HTMLDivElement>(null);
@@ -1375,9 +1405,10 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   const currentSatellite = satellites.find((satellite) => satellite.id === selected) ?? satellites[0];
 
   useEffect(() => {
-    const saved = window.sessionStorage.getItem("symmetry.explore.land.return");
-    if (!saved || !/^\/explore\/inside(?:\?|$)/.test(saved)) return;
-    const frame = window.requestAnimationFrame(() => setLandReturnUrl(saved));
+    let saved: string | null = null;
+    try { saved = window.sessionStorage.getItem("symmetry.explore.land.return"); } catch { return; }
+    if (!saved || !/^\/(?:Land|explore\/inside)(?:\?|$)/.test(saved)) return;
+    const frame = window.requestAnimationFrame(() => setLandReturnUrl(saved.replace(/^\/explore\/inside/, "/Land")));
     return () => window.cancelAnimationFrame(frame);
   }, []);
 
@@ -1393,7 +1424,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
       url.searchParams.set("viewBearing", String(current.getBearing()));
     }
     const destination = url.pathname + url.search;
-    window.sessionStorage.setItem("symmetry.explore.land.return", destination);
+    try { window.sessionStorage.setItem("symmetry.explore.land.return", destination); } catch { /* Navigation still works when storage is disabled. */ }
     setLandReturnUrl(destination);
   }
 
@@ -1563,7 +1594,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
             imageryFailures += 1;
             if (imageryFailures === 1) {
               console.warn("Fallaron teselas de imágenes satelitales:", event.error);
-              setNotice("No se pudieron descargar algunas imágenes satelitales de alta resolución. Comprueba la conexión; el relieve puede seguir visible.");
+              setNotice("Algunas imágenes satelitales de alta resolución no cargaron. Revisa la conexión; el relieve sigue visible.");
             }
           } else {
             console.warn("Error recuperable del visor Land:", event?.sourceId ?? "sin fuente", event?.error);
@@ -1604,6 +1635,41 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   }, [screen, mapReady, placeLabelsVisible]);
 
   useEffect(() => {
+    if (screen !== "farm" || !mapReady || !altitudeMap) {
+      return;
+    }
+    const native = altitudeMap as unknown as { on: (event: string, listener: () => void) => void; off: (event: string, listener: () => void) => void };
+    let frame = 0;
+    const update = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const next = landCameraHeight(altitudeMap);
+        setLandCameraAltitude((current) => next === undefined ? null : current !== null && Math.abs(current - next) < 1 ? current : next);
+      });
+    };
+    for (const event of ["move", "zoom", "pitch", "rotate", "resize"]) native.on(event, update);
+    update();
+    return () => {
+      for (const event of ["move", "zoom", "pitch", "rotate", "resize"]) native.off(event, update);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [screen, mapReady, altitudeMap]);
+
+  useEffect(() => {
+    const prompts = [globalNoticePromptRef.current, landNoticePromptRef.current].filter((item): item is HTMLSpanElement => Boolean(item));
+    const fit = (reset = false) => prompts.forEach((item) => fitNoticePrompt(item, reset));
+    const observer = new ResizeObserver(() => fit(false));
+    prompts.forEach((item) => observer.observe(item));
+    const fitOnResize = () => fit(true);
+    window.addEventListener("resize", fitOnResize);
+    fit(true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", fitOnResize);
+    };
+  }, [notice, farmToolMessage, screen, selectedCountry, selectedDepartment]);
+
+  useEffect(() => {
     if (screen === "farm" && mapReady && gpsCoordinates) {
       mapRef.current?.flyTo({ center: gpsCoordinates, zoom: 12.5, pitch: 42, duration: 1250 });
     }
@@ -1624,7 +1690,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
       params.set("departmentLat", String(selectedDepartment.coordinates[1]));
     }
     const query = params.toString();
-    router.push(query ? `/explore/inside?${query}` : "/explore/inside");
+    router.push(query ? `/Land?${query}` : "/Land");
   }
 
   function returnToGlobalViewer() {
@@ -1698,9 +1764,9 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
       </header>
 
       <div className={`${styles.viewerActions} ${styles.viewerActionsExplore}`} aria-label="Controles del visor">
-        {screen === "farm" ? <Link href="/explore" onClick={rememberLandView} aria-label="Visor global" title="Visor global">
+        {screen === "farm" ? <button type="button" onClick={() => { rememberLandView(); window.location.assign("/Explore"); }} aria-label="Visor global" title="Visor global">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3.4 12h17.2M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0-18M4.8 7.3h14.4M4.8 16.7h14.4" /></svg><span>VISOR<br />GLOBAL</span>
-        </Link> : <button type="button" aria-label={screen === "orbit" && landReturnUrl ? "Visor central" : "Visor global"} title={screen === "orbit" && landReturnUrl ? "Volver a la vista anterior de Land" : "Visor global"} aria-pressed={!landReturnUrl && screen === "orbit" && !isFullMap && !selectedCountry} onClick={screen === "orbit" && landReturnUrl ? () => router.push(landReturnUrl) : returnToGlobalViewer}>
+        </button> : <button type="button" aria-label={screen === "orbit" && landReturnUrl ? "Visor central" : "Visor global"} title={screen === "orbit" && landReturnUrl ? "Volver a la vista anterior de Land" : "Visor global"} aria-pressed={!landReturnUrl && screen === "orbit" && !isFullMap && !selectedCountry} onClick={screen === "orbit" && landReturnUrl ? () => window.location.assign(landReturnUrl) : returnToGlobalViewer}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3.4 12h17.2M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0-18M4.8 7.3h14.4M4.8 16.7h14.4" /></svg><span>VISOR<br />{screen === "orbit" && landReturnUrl ? "CENTRAL" : "GLOBAL"}</span>
         </button>}
         <button type="button" aria-label="Centrar GPS" title="Centrar en la ubicación GPS del dispositivo" onClick={centerOnGps}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" /><path d="M12 1v4M12 19v4M1 12h4m14 0h4" /></svg><span>CENTRAR<br />GPS</span></button>
@@ -1784,7 +1850,19 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
           <ViewerAltitudeReadout map={altitudeMap} measureHeight={exploreCameraHeight} tone="sky" />
           {(screen !== "satellite" || notice) && <div className={`${styles.mapNotice} ${styles.mapNoticeGlobal}`} role="status">
             <span className={styles.mapNoticeContext}>{selectedCountry ? `VISOR ${selectedCountry.name}` : "VISOR GLOBAL"}</span>
-            <span className={styles.mapNoticePrompt}>{notice || (selectedDepartment ? "ENTRA AL DEPARTAMENTO" : selectedCountry?.name.toLowerCase() === "colombia" && isFullMap ? "SELECCIONA UN DEPARTAMENTO" : selectedCountry ? "SELECCIONA UNA REGIÓN" : "SELECCIONA UN PAÍS")}{notice && <button onClick={() => setNotice("")} type="button" aria-label="Cerrar aviso">×</button>}</span>
+            <span ref={globalNoticePromptRef} className={styles.mapNoticePrompt}>{notice || (selectedDepartment ? "ENTRA AL DEPARTAMENTO" : selectedCountry?.name.toLowerCase() === "colombia" && isFullMap ? "SELECCIONA UN DEPARTAMENTO" : selectedCountry ? "SELECCIONA UNA REGIÓN" : "SELECCIONA UN PAÍS")}{notice && <button onClick={() => setNotice("")} type="button" aria-label="Cerrar aviso">×</button>}</span>
+            <div className={styles.citySearch}>
+              <input aria-label="Buscar ciudad" list="explore-city-options" placeholder="BUSCAR CIUDAD" value={cityQuery} onChange={(event) => setCityQuery(event.target.value)} onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                const city = quickCities.find((item) => item.name.localeCompare(cityQuery.trim(), "es", { sensitivity: "base" }) === 0);
+                if (city) { setCenterRequest({ kind: "city", coordinates: city.coordinates }); setNotice(""); }
+              }} />
+              <datalist id="explore-city-options">{quickCities.map((city) => <option key={city.name} value={city.name} />)}</datalist>
+              <button type="button" aria-label="Ir a la ciudad" onClick={() => {
+                const city = quickCities.find((item) => item.name.localeCompare(cityQuery.trim(), "es", { sensitivity: "base" }) === 0);
+                if (city) { setCenterRequest({ kind: "city", coordinates: city.coordinates }); setNotice(""); }
+              }}>↗</button>
+            </div>
           </div>}
 
           <small className={styles.globeAttribution} title="Tiles © Esri, Maxar, Earthstar Geographics, and the GIS User Community">MAPA © ESRI · MAXAR · EARTHSTAR · NOMBRES NATURAL EARTH</small>
@@ -1799,15 +1877,15 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
               onZoomOut={() => mapRef.current?.zoomOut({ duration: 400 })}
               onZoomIn={() => mapRef.current?.zoomIn({ duration: 220 })}
             />
-            <nav className={`${styles.mapNavigation} ${styles.farmNavigation}`} aria-label="Navegación de Explore Inside">
+            {(landCameraAltitude === null || landCameraAltitude > 1500) && <nav className={`${styles.mapNavigation} ${styles.farmNavigation}`} aria-label="Navegación de Explore Inside">
               <div className={styles.mapNavigationLeft}>
-                <Link href="/explore" onClick={rememberLandView} aria-label="Volver al visor global">↙ <span>VOLVER AL GLOBO</span></Link>
-                <Link className={styles.mapNavigationColombia} href="/explore?country=Colombia" aria-label="Volver al visor Colombia">↙ <span>VOLVER A COLOMBIA</span></Link>
+                <button type="button" onClick={() => { rememberLandView(); window.location.assign("/Explore"); }} aria-label="Volver al visor global">↙ <span>VOLVER AL GLOBO</span></button>
+                <button className={styles.mapNavigationColombia} type="button" onClick={() => window.location.assign("/Explore?country=Colombia")} aria-label="Volver al visor Colombia">↙ <span>VOLVER A COLOMBIA</span></button>
               </div>
-            </nav>
+            </nav>}
             <div className={`${styles.mapNotice} ${styles.mapNoticeInside}`} role="status">
               <span className={styles.mapNoticeContext}>VISOR LAND</span>
-              <span className={styles.mapNoticePrompt}>{notice || farmToolMessage || "CONSTRUYE DEFINE TU FINCA"}{(notice || farmToolMessage) && <button onClick={() => { setNotice(""); setFarmToolMessage(""); }} type="button" aria-label="Cerrar aviso">×</button>}</span>
+              <span ref={landNoticePromptRef} className={styles.mapNoticePrompt}>{notice || farmToolMessage || "CONSTRUYE DEFINE TU FINCA"}{(notice || farmToolMessage) && <button onClick={() => { setNotice(""); setFarmToolMessage(""); }} type="button" aria-label="Cerrar aviso">×</button>}</span>
             </div>
             <div className={styles.mapAttribution}><a href="https://mapterhorn.com/attribution/" target="_blank" rel="noreferrer">RELIEVE © COPERNICUS DEM / MAPTERHORN</a> · IMAGEN © ESRI · NATURAL EARTH · <a href="https://geoportal.dane.gov.co/mparcgis/rest/services/Divipola/Serv_DIVIPOLA_MGN_2025/MapServer" target="_blank" rel="noreferrer">DANE · MGN 2025</a></div>
           </div>

@@ -1,11 +1,12 @@
 import { MercatorCoordinate, type CustomLayerInterface, type Map as MapLibre } from "maplibre-gl";
-import { animalStructureFootprint, farmBoundary, farmContainsPoint, livestock, reliefHeight, sampleFarmRelief, toMeters, type Coordinate, type Farm, type FarmRelief, type LivestockBuild, type Plot } from "./land-model";
+import { animalStructureFootprint, farmBoundary, farmContainsPoint, livestock, reliefHeight, sampleFarmRelief, toFarmMeters, toMeters, type Coordinate, type Farm, type FarmRelief, type LivestockBuild, type Plot } from "./land-model";
 import { loadLandModel, type MeshData } from "./land-map-models";
 
 type Vertex = [number, number, number];
 type Geometry = Pick<MeshData, "buffer" | "vertices">;
 type Parcel = { relief: FarmRelief; ground: Geometry; fence: Geometry };
 type PlotSurface = { id: string; center: Coordinate; elevation: number; mesh: Geometry };
+type SceneBuild = Omit<LivestockBuild, "width" | "depth"> & { width: number; depth: number };
 type Matrix = ArrayLike<number>;
 const layerId = "land-farm-structures";
 const animalModels: Record<LivestockBuild["id"], string> = {
@@ -585,18 +586,24 @@ function animalHeadGeometry(gl: WebGL2RenderingContext, kind: LivestockBuild["id
   return upload(gl, data);
 }
 
-function localMatrix(source: Matrix, center: Coordinate, height: number, scaleEast = 1, scaleNorth = 1, modelOrigin?: number[]) {
+function localMatrix(source: Matrix, center: Coordinate, height: number, scaleEast = 1, scaleNorth = 1, modelOrigin?: number[], bearing = 0) {
   const origin = MercatorCoordinate.fromLngLat(center, height);
   const scale = origin.meterInMercatorCoordinateUnits();
-  const originX = origin.x - (modelOrigin?.[0] ?? 0) * scale * scaleEast;
-  const originY = origin.y - (modelOrigin?.[2] ?? 0) * scale * scaleNorth;
+  const radians = bearing * Math.PI / 180;
+  const cosine = Math.cos(radians), sine = Math.sin(radians);
+  const modelEast = modelOrigin?.[0] ?? 0, modelSouth = modelOrigin?.[2] ?? 0;
+  const originX = origin.x - (modelEast * cosine * scaleEast - modelSouth * sine * scaleNorth) * scale;
+  const originY = origin.y - (modelEast * sine * scaleEast + modelSouth * cosine * scaleNorth) * scale;
   const originZ = origin.z - (modelOrigin?.[1] ?? 0) * scale;
   // Assemble in double precision so a meter-scale building stays stable at high zoom.
   const result = new Float32Array(16);
   for (let axis = 0; axis < 4; axis++) {
-    result[axis] = source[axis] * scale * scaleEast;
-    result[axis + 4] = source[axis + 8] * scale * scaleNorth;
-    result[axis + 8] = source[axis + 4] * scale;
+    // Model coordinates use X/Z for the ground plane and Y for height.
+    // Rotate only the horizontal axes; keeping the vertical column intact
+    // prevents houses, plots, and animal shelters from tilting skyward.
+    result[axis] = (source[axis] * cosine + source[axis + 4] * sine) * scale * scaleEast;
+    result[axis + 4] = source[axis + 8] * scale;
+    result[axis + 8] = (-source[axis] * sine + source[axis + 4] * cosine) * scale * scaleNorth;
     result[axis + 12] = source[axis + 12] + source[axis] * originX + source[axis + 4] * originY + source[axis + 8] * originZ;
   }
   return result;
@@ -606,7 +613,7 @@ export function addFarmScene(map: MapLibre) {
   let farms: Farm[] = [];
   let plots: Plot[] = [];
   const dirtyPlotSurfaces = new Set<string>();
-  let preview: { build: LivestockBuild; location: Coordinate; blocked: boolean; farmId: string } | undefined;
+  let preview: { build: SceneBuild; location: Coordinate; blocked: boolean; farmId: string } | undefined;
   let housePreview: { farmId: string; location: Coordinate } | undefined;
   let gl: WebGL2RenderingContext | undefined;
   let program: WebGLProgram | undefined;
@@ -666,9 +673,9 @@ export function addFarmScene(map: MapLibre) {
       context.blendFunc(context.ONE, context.ONE_MINUS_SRC_ALPHA);
       context.enable(context.DEPTH_TEST);
       context.depthFunc(context.LEQUAL);
-      function draw(mesh: Geometry, center: Coordinate, elevation: number, alpha = 1, scaleEast = 1, scaleNorth = 1, modelOrigin?: number[], terrainOverlay = false) {
+      function draw(mesh: Geometry, center: Coordinate, elevation: number, alpha = 1, scaleEast = 1, scaleNorth = 1, modelOrigin?: number[], terrainOverlay = false, bearing = 0) {
         if (terrainOverlay) context.disable(context.DEPTH_TEST);
-        context.uniformMatrix4fv(transform, false, localMatrix(matrix, center, elevation, scaleEast, scaleNorth, modelOrigin));
+        context.uniformMatrix4fv(transform, false, localMatrix(matrix, center, elevation, scaleEast, scaleNorth, modelOrigin, bearing));
         context.uniform1f(opacity, alpha);
         context.depthMask(alpha === 1 && !terrainOverlay);
         context.bindBuffer(context.ARRAY_BUFFER, mesh.buffer);
@@ -696,9 +703,9 @@ export function addFarmScene(map: MapLibre) {
         const houseElevation = houseLocation.every(Number.isFinite) ? terrainElevation(map, farm, houseLocation) : null;
         if (house && houseElevation !== null) {
           draw(house, houseLocation, houseElevation + .15, 1, 1, 1,
-            [house.center[0], house.center[1] - house.size[1] / 2, house.center[2]]);
-          if (houseFacade) draw(houseFacade, houseLocation, houseElevation + .15);
-          if (houseSilo) draw(houseSilo, houseLocation, houseElevation + .15);
+            [house.center[0], house.center[1] - house.size[1] / 2, house.center[2]], false, farm.bearing ?? 0);
+          if (houseFacade) draw(houseFacade, houseLocation, houseElevation + .15, 1, 1, 1, undefined, false, farm.bearing ?? 0);
+          if (houseSilo) draw(houseSilo, houseLocation, houseElevation + .15, 1, 1, 1, undefined, false, farm.bearing ?? 0);
         }
         const farmElevation = terrainElevation(map, farm, farm.center);
         for (const building of farm.structures ?? []) {
@@ -719,8 +726,11 @@ export function addFarmScene(map: MapLibre) {
             draw(footprint.fence, farm.center, farmElevation ?? elevation);
           }
           if (mesh && elevation !== null) {
-            draw(mesh, building.location, elevation + .16, 1, 1, 1,
-              [mesh.center[0], mesh.center[1] - mesh.size[1] / 2, mesh.center[2]]);
+            const localPoints = points.map((point) => toFarmMeters(farm, point));
+            const localWidth = Math.max(...localPoints.map(([east]) => east)) - Math.min(...localPoints.map(([east]) => east));
+            const localDepth = Math.max(...localPoints.map(([, north]) => north)) - Math.min(...localPoints.map(([, north]) => north));
+            draw(mesh, building.location, elevation + .16, 1, localWidth / spec.width, localDepth / spec.depth,
+              [mesh.center[0], mesh.center[1] - mesh.size[1] / 2, mesh.center[2]], false, farm.bearing ?? 0);
           }
           if (elevation !== null) {
             let head = animalHeads.get(spec.id);
@@ -729,7 +739,7 @@ export function addFarmScene(map: MapLibre) {
               animalHeads.set(spec.id, head);
             }
             // Raise the head above the shelter roof so the selected animal is visible from the map.
-            draw(head, building.location, elevation + 2.8);
+            draw(head, building.location, elevation + 2.8, 1, 1, 1, undefined, false, farm.bearing ?? 0);
             const body = buildings.get(animalModels[spec.id]);
             const [originEast, originNorth] = toMeters(farm, building.location);
             const angle = (farm.bearing ?? 0) * Math.PI / 180;
@@ -756,7 +766,7 @@ export function addFarmScene(map: MapLibre) {
                 ? farmReliefElevation(farm, east, north, exaggeration) + farmElevation - reliefBase
                 : terrainElevation(map, farm, position);
               if (body && ground !== null) draw(body, position, ground + .08, 1, 1, 1,
-                [body.center[0], body.center[1] - body.size[1] / 2, body.center[2]]);
+                [body.center[0], body.center[1] - body.size[1] / 2, body.center[2]], false, farm.bearing ?? 0);
             }
           }
         }
@@ -776,13 +786,18 @@ export function addFarmScene(map: MapLibre) {
         dirtyPlotSurfaces.clear();
       }
       for (const surface of plotSurfaces.values()) draw(surface.mesh, surface.center, surface.elevation, 1, 1, 1, undefined, true);
-      if (preview) {
-        const mesh = buildings.get(preview.build.model + "#1");
-        const owner = farms.find((farm) => farm.id === preview?.farmId);
-        const elevation = owner && preview.location.every(Number.isFinite) ? terrainElevation(map, owner, preview.location) : null;
-        if (mesh && elevation !== null) draw(mesh, preview.location, elevation + .18, preview.blocked ? .48 : .76,
-          1, 1,
-          [mesh.center[0], mesh.center[1] - mesh.size[1] / 2, mesh.center[2]]);
+      const currentPreview = preview;
+      if (currentPreview) {
+        const mesh = buildings.get(currentPreview.build.model + "#1");
+        const owner = farms.find((farm) => farm.id === currentPreview.farmId);
+        const elevation = owner && currentPreview.location.every(Number.isFinite) ? terrainElevation(map, owner, currentPreview.location) : null;
+        if (mesh && elevation !== null) {
+          const spec = livestock.find((item) => item.id === currentPreview.build.id);
+          draw(mesh, currentPreview.location, elevation + .18, currentPreview.blocked ? .48 : .76,
+            currentPreview.build.width / (spec?.width ?? currentPreview.build.width),
+            currentPreview.build.depth / (spec?.depth ?? currentPreview.build.depth),
+            [mesh.center[0], mesh.center[1] - mesh.size[1] / 2, mesh.center[2]], false, owner?.bearing ?? 0);
+        }
       }
       context.depthMask(true);
       context.bindVertexArray(null);
@@ -806,7 +821,7 @@ export function addFarmScene(map: MapLibre) {
   };
   map.addLayer(layer);
   return {
-    update(next: Farm[], nextPlots: Plot[] = [], nextPreview?: { build: LivestockBuild; location: Coordinate; blocked: boolean; farmId: string }, nextHousePreview?: { farmId: string; location: Coordinate }) {
+    update(next: Farm[], nextPlots: Plot[] = [], nextPreview?: { build: SceneBuild; location: Coordinate; blocked: boolean; farmId: string }, nextHousePreview?: { farmId: string; location: Coordinate }) {
       const farmsChanged = next !== farms;
       const plotsChanged = nextPlots !== plots;
       const previousFarms = new Map(farms.map((farm) => [farm.id, farm]));
