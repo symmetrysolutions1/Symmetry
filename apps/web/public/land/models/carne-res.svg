@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 90">
+  <defs><linearGradient id="meat" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#b84b47"/><stop offset="1" stop-color="#71302d"/></linearGradient><linearGradient id="top" x1="0" y1="0" x2="0.8" y2="1"><stop stop-color="#df7063"/><stop offset="1" stop-color="#a63835"/></linearGradient></defs>
+  <path d="M17 49 32 30 68 20 101 34 105 52 88 69 48 75 20 65Z" fill="#5d2928"/>
+  <path d="m14 42 18-20 37-9 35 15 3 18-19 17-40 7-29-10Z" fill="url(#meat)" stroke="#e7c5a4" stroke-width="4" stroke-linejoin="round"/>
+  <path d="m22 39 14-14 32-8 30 13 3 14-16 14-37 6-23-8Z" fill="url(#top)"/>
+  <path d="m41 30 10-5 7 3-8 5Zm28 1 9-4 8 4-8 5Zm-12 16 11-6 7 3-9 7Z" fill="#f1d7b5" opacity=".9"/>
+</svg>

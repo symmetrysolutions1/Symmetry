@@ -15,16 +15,11 @@ import styles from "./game-console.module.css";
 type SatelliteId = "terra" | "noaa20" | "sentinel2" | "sentinel1" | "noaa21" | "aqua" | "suomiNpp" | "goes19" | "gpmCore";
 type Screen = "orbit" | "satellite" | "farm";
 type GlobeCenterRequest = { kind: "global" } | { kind: "gps"; coordinates: [number, number] };
-type MissionStep = "plant" | "grow" | "harvest" | "pack" | "sail" | "arrive";
-type FarmLot = { name: string; destination: string; coordinates?: [number, number][] };
 export type CountrySelection = { name: string; code?: string; coordinates: [number, number] };
 export type DepartmentSelection = { name: string; code: string; coordinates: [number, number] };
 type EarthClickEvent = { point: { x: number; y: number }; lngLat: { lng: number; lat: number } };
 type EarthRenderedFeature = { geometry: unknown; properties?: Record<string, unknown> };
-type PolygonFeature = { type: "Feature"; properties: Record<string, unknown>; geometry: { type: "Polygon"; coordinates: [ [number, number][] ] } };
-type LineStringFeature = { type: "Feature"; properties: Record<string, unknown>; geometry: { type: "LineString"; coordinates: [number, number][] } };
 type DepartmentPolygonGeometry = { type: "Polygon"; coordinates: number[][][] } | { type: "MultiPolygon"; coordinates: number[][][][] };
-type PointFeatureCollection = { type: "FeatureCollection"; features: Array<{ type: "Feature"; properties: Record<string, string>; geometry: { type: "Point"; coordinates: [number, number] } }> };
 type EarthMap = Omit<MapLibreMap, "on"> & {
   on(event: "click", listener: (event: EarthClickEvent) => void): void;
   on(event: "zoom" | "move" | "moveend", listener: () => void): void;
@@ -37,6 +32,7 @@ type EarthMap = Omit<MapLibreMap, "on"> & {
   setMaxZoom(zoom: number): void;
   getMaxZoom(): number;
   getPitch(): number;
+  getBearing(): number;
   calculateCameraOptionsFromTo(from: { lng: number; lat: number }, fromAltitude: number, to: { lng: number; lat: number }, toAltitude: number): { zoom?: number };
   setLayoutProperty(id: string, property: string, value: unknown): void;
   setFilter(id: string, filter: unknown): void;
@@ -104,9 +100,9 @@ function geometryBounds(geometry: unknown): [[number, number], [number, number]]
 // a 448×448 grid, and a 64 px target cell; keep render-time zoom math out.
 const EXPLORE_MINIMUM_HEIGHT_METERS = 32_400;
 const LAND_MINIMUM_HEIGHT_METERS = 200;
-const EARTH_ROTATION_PERIOD_SECONDS = 360;
-// The display orbit periods were tuned against a 230-second Earth rotation.
-const SATELLITE_ORBIT_TIME_SCALE = 230 / EARTH_ROTATION_PERIOD_SECONDS;
+const EARTH_ROTATION_PERIOD_SECONDS = 300;
+// Keep satellite motion proportional to the globe and make it 10% faster.
+const SATELLITE_ORBIT_TIME_SCALE = (230 / 360) * 1.1 * 0.9 * 0.9;
 const WORLD_IMAGERY_TILES = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
 
 type Satellite = {
@@ -352,72 +348,7 @@ function isOnVisibleHemisphere(position: [number, number], center: { lng: number
   return Math.sin(lat) * Math.sin(centerLat) + Math.cos(lat) * Math.cos(centerLat) * Math.cos(longitudeDelta) > -0.02;
 }
 
-const steps: Array<{ id: MissionStep; label: string; short: string; emoji: string }> = [
-  { id: "plant", label: "Siembra", short: "SEMILLA", emoji: "🌱" },
-  { id: "grow", label: "Crecimiento", short: "CULTIVO", emoji: "🌿" },
-  { id: "harvest", label: "Cosecha", short: "COSECHA", emoji: "🧺" },
-  { id: "pack", label: "Empaque", short: "BODEGA", emoji: "📦" },
-  { id: "sail", label: "En camino", short: "EN EL MAR", emoji: "🚢" },
-  { id: "arrive", label: "Llegada", short: "DESTINO", emoji: "⚓" },
-];
-
-const stepCopy: Record<MissionStep, { title: string; text: string; action: string }> = {
-  plant: { title: "Prepara el lote", text: "Elige un destino, dibuja tu lote en el mapa y planta el primer cultivo.", action: "Sembrar café" },
-  grow: { title: "Tu cultivo está creciendo", text: "Deja pasar el tiempo y sigue el estado del lote mientras llega el día de cosecha.", action: "Esperar cosecha" },
-  harvest: { title: "¡Llegó la cosecha!", text: "Registra el café recolectado y prepara el viaje hacia el centro de empaque.", action: "Cosechar lote" },
-  pack: { title: "Empaca el pedido", text: "Los sacos están listos. Revisa su destino antes de enviar el contenedor al puerto.", action: "Empacar pedido" },
-  sail: { title: "El barco ya zarpó", text: "Tu café viaja con su historial de origen. Sigue el barco hasta que llegue a destino.", action: "Seguir el viaje" },
-  arrive: { title: "¡Entrega completada!", text: "El pedido llegó a Rotterdam. Cada etapa del viaje quedó en su pasaporte de origen.", action: "Jugar otra vez" },
-};
-
-function demoLot(index: number, center: [number, number] = [-76.553, 3.455]): PolygonFeature {
-  const offset = index * 0.035;
-  const [longitude, latitude] = center;
-  return {
-    type: "Feature",
-    properties: { index },
-    geometry: { type: "Polygon", coordinates: [[[longitude - 0.015 + offset, latitude + 0.007], [longitude + 0.006 + offset, latitude + 0.012], [longitude + 0.012 + offset, latitude - 0.006], [longitude - 0.006 + offset, latitude - 0.013], [longitude - 0.015 + offset, latitude + 0.007]]] },
-  };
-}
-
-function lotFeature(lot: FarmLot, index: number, center: [number, number]): PolygonFeature {
-  if (lot.coordinates && lot.coordinates.length >= 3) {
-    const ring = [...lot.coordinates];
-    const first = ring[0];
-    const last = ring[ring.length - 1];
-    if (first[0] !== last[0] || first[1] !== last[1]) ring.push(first);
-    return { type: "Feature", properties: { index }, geometry: { type: "Polygon", coordinates: [ring] } };
-  }
-  return demoLot(index, center);
-}
-
-const ports: Record<string, { coordinates: [number, number]; distance: string; days: string }> = {
-  Rotterdam: { coordinates: [4.48, 51.92], distance: "10.180 KM", days: "18 DÍAS" },
-  Hamburgo: { coordinates: [9.99, 53.54], distance: "10.490 KM", days: "19 DÍAS" },
-  Amberes: { coordinates: [4.4, 51.22], distance: "10.090 KM", days: "18 DÍAS" },
-  "New York": { coordinates: [-74, 40.7], distance: "4.230 KM", days: "9 DÍAS" },
-};
 const defaultFarmCenter: [number, number] = [-76.553, 3.455];
-
-function voyagePath(destination: string): LineStringFeature {
-  const port = ports[destination] ?? ports.Rotterdam;
-  const route: [number, number][] = destination === "New York"
-    ? [[-77.2, 3.9], [-79.8, 8.8], [-76.5, 15], [-78, 24], [-76, 32], port.coordinates]
-    : [[-77.2, 3.9], [-79.8, 8.8], [-76.5, 15], [-65, 21], [-52, 32], [-39, 40], [-26, 46], [-14, 50], port.coordinates];
-  return { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: route } };
-}
-
-function voyagePoints(ship: [number, number], destination: string): PointFeatureCollection {
-  const port = ports[destination] ?? ports.Rotterdam;
-  return {
-    type: "FeatureCollection",
-    features: [
-      { type: "Feature", properties: { role: "port", name: "Buenaventura" }, geometry: { type: "Point", coordinates: [-77.2, 3.9] } },
-      { type: "Feature", properties: { role: "port", name: destination }, geometry: { type: "Point", coordinates: port.coordinates } },
-      { type: "Feature", properties: { role: "ship", name: "SYMMETRY 01" }, geometry: { type: "Point", coordinates: ship } },
-    ],
-  };
-}
 
 const satelliteModel: Record<SatelliteId, string> = {
   terra: "terra",
@@ -432,7 +363,7 @@ const satelliteModel: Record<SatelliteId, string> = {
 };
 
 const satelliteModelsPath = "/satellites/models";
-const focusedOrbitSpeed = 0.06;
+const focusedOrbitSpeed = 0.09;
 
 function OrbitSatelliteArt({ accent }: { accent: string }) {
   return (
@@ -1417,40 +1348,54 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   const [placeLabelsVisible, setPlaceLabelsVisible] = useState(true);
   const [centerRequest, setCenterRequest] = useState<GlobeCenterRequest | null>(null);
   const [gpsCoordinates, setGpsCoordinates] = useState<[number, number] | null>(null);
-  const [stepIndex, setStepIndex] = useState(0);
-  const [lots, setLots] = useState<FarmLot[]>([{ name: "Lote La Esperanza", destination: "Rotterdam" }]);
-  const [activeLotIndex, setActiveLotIndex] = useState(0);
   const [notice, setNotice] = useState("");
   const [mapReady, setMapReady] = useState(false);
   const [altitudeMap, setAltitudeMap] = useState<MapLibreMap | null>(null);
-  const [drawMode, setDrawMode] = useState(false);
-  const [draftPoints, setDraftPoints] = useState<[number, number][]>([]);
   const [farmToolMessage, setFarmToolMessage] = useState("");
-  const activeLot = lots[activeLotIndex] ?? lots[0];
-  const lotName = activeLot.name;
-  const destination = activeLot.destination;
+  const [landReturnUrl, setLandReturnUrl] = useState<string | null>(null);
   const farmCenter = selectedDepartment?.coordinates ?? selectedCountry?.coordinates ?? defaultFarmCenter;
   const [landMenuAnchor, setLandMenuAnchor] = useState<HTMLDivElement | null>(null);
   const mapElement = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const placingFarm = useRef(false);
+  const landFocusHeight = useRef<number | null>(null);
   const setFarmPlacementLimit = useCallback((active: boolean) => {
     placingFarm.current = active;
     const map = mapRef.current;
-    if (map) updateExploreZoomLimit(map as EarthMap, active ? FARM_PLACEMENT_HEIGHT : LAND_MINIMUM_HEIGHT_METERS);
+    if (map) updateExploreZoomLimit(map as EarthMap, active ? FARM_PLACEMENT_HEIGHT : landFocusHeight.current ?? LAND_MINIMUM_HEIGHT_METERS);
+  }, []);
+  const setLandFocusLimit = useCallback((height: number | null) => {
+    landFocusHeight.current = height;
+    const map = mapRef.current;
+    if (map) updateExploreZoomLimit(map as EarthMap, placingFarm.current ? FARM_PLACEMENT_HEIGHT : height ?? LAND_MINIMUM_HEIGHT_METERS);
   }, []);
   const imagePointers = useRef<Map<number, { x: number; y: number }>>(new Map());
   const imagePinchStart = useRef<{ distance: number; zoom: number } | null>(null);
   const imageDragStart = useRef<{ x: number; y: number; offsetX: number; offsetY: number } | null>(null);
-  const latestLots = useRef(lots);
-  const latestDestination = useRef(destination);
-  const latestDrawMode = useRef(drawMode);
-  const latestDraftPoints = useRef(draftPoints);
   const currentSatellite = satellites.find((satellite) => satellite.id === selected) ?? satellites[0];
-  const currentStep = steps[stepIndex];
-  const mission = currentStep.id === "arrive"
-    ? { ...stepCopy.arrive, text: `El pedido llegó a ${destination}. Cada etapa del viaje quedó en su pasaporte de origen.` }
-    : stepCopy[currentStep.id];
+
+  useEffect(() => {
+    const saved = window.sessionStorage.getItem("symmetry.explore.land.return");
+    if (!saved || !/^\/explore\/inside(?:\?|$)/.test(saved)) return;
+    const frame = window.requestAnimationFrame(() => setLandReturnUrl(saved));
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
+  function rememberLandView() {
+    const current = mapRef.current as EarthMap | null;
+    const url = new URL(window.location.href);
+    if (current) {
+      const center = current.getCenter();
+      url.searchParams.set("viewLng", String(center.lng));
+      url.searchParams.set("viewLat", String(center.lat));
+      url.searchParams.set("viewZoom", String(current.getZoom()));
+      url.searchParams.set("viewPitch", String(current.getPitch()));
+      url.searchParams.set("viewBearing", String(current.getBearing()));
+    }
+    const destination = url.pathname + url.search;
+    window.sessionStorage.setItem("symmetry.explore.land.return", destination);
+    setLandReturnUrl(destination);
+  }
 
   function resetSatelliteImage() {
     imagePointers.current.clear();
@@ -1570,13 +1515,6 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   }, [isSatelliteImageExpanded]);
 
   useEffect(() => {
-    latestLots.current = lots;
-    latestDestination.current = destination;
-    latestDrawMode.current = drawMode;
-    latestDraftPoints.current = draftPoints;
-  }, [lots, destination, drawMode, draftPoints]);
-
-  useEffect(() => {
     if (screen !== "farm" || !mapElement.current || mapRef.current) return;
     let cancelled = false;
     let map: MapLibreMap | null = null;
@@ -1584,6 +1522,13 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
       try {
         const maplibre = await loadMapLibre();
         if (cancelled || !mapElement.current) return;
+        const view = new URLSearchParams(window.location.search);
+        const viewValues = ["viewLng", "viewLat", "viewZoom", "viewPitch", "viewBearing"].map((key) => {
+          const value = view.get(key);
+          return value === null ? NaN : Number(value);
+        });
+        const restored = viewValues.every(Number.isFinite) && Math.abs(viewValues[1]) <= 90
+          && viewValues[2] >= 0 && viewValues[2] <= 22 && viewValues[3] >= 0 && viewValues[3] <= 85;
         map = new maplibre.Map({
           container: mapElement.current,
           style: {
@@ -1596,31 +1541,41 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
               { id: "farm-imagery-base", type: "raster", source: "farm-imagery-base", paint: { "raster-fade-duration": 0 } },
             ],
           },
-          center: farmCenter, zoom: selectedCountry ? 9 : 9.4, pitch: 42, minZoom: 2, attributionControl: false,
+          center: restored ? [viewValues[0], viewValues[1]] : farmCenter,
+          zoom: restored ? viewValues[2] : selectedCountry ? 9 : 9.4,
+          pitch: restored ? viewValues[3] : 42, bearing: restored ? viewValues[4] : 0,
+          minZoom: 2, attributionControl: false,
         });
         mapRef.current = map;
         setAltitudeMap(map);
         const landMap = map as EarthMap;
-        const updateLandZoomLimit = () => updateExploreZoomLimit(landMap, placingFarm.current ? FARM_PLACEMENT_HEIGHT : LAND_MINIMUM_HEIGHT_METERS);
+        const updateLandZoomLimit = () => updateExploreZoomLimit(landMap,
+          placingFarm.current ? FARM_PLACEMENT_HEIGHT : landFocusHeight.current ?? LAND_MINIMUM_HEIGHT_METERS);
         updateLandZoomLimit();
         map.on("moveend", updateLandZoomLimit);
         map.on("pitchend", updateLandZoomLimit);
         map.on("resize", updateLandZoomLimit);
-        map.on("error", () => { if (!cancelled) setNotice("El mapa satelital no cargó. Prueba otra vez más tarde."); });
+        let imageryFailures = 0;
+        map.on("error", (event?: { error?: unknown; sourceId?: string }) => {
+          if (cancelled) return;
+          const imagerySources = new Set(["farm-imagery-base", "farm-imagery"]);
+          if (event?.sourceId && imagerySources.has(event.sourceId)) {
+            imageryFailures += 1;
+            if (imageryFailures === 1) {
+              console.warn("Fallaron teselas de imágenes satelitales:", event.error);
+              setNotice("No se pudieron descargar algunas imágenes satelitales de alta resolución. Comprueba la conexión; el relieve puede seguir visible.");
+            }
+          } else {
+            console.warn("Error recuperable del visor Land:", event?.sourceId ?? "sin fuente", event?.error);
+          }
+        });
         map.once("load", () => {
           if (cancelled || !map) return;
           map.addSource("farm-imagery", { type: "raster", tiles: [WORLD_IMAGERY_TILES + "?blankTile=false"], tileSize: 256, minzoom: 10, maxzoom: 20 });
           map.addLayer({ id: "farm-imagery", type: "raster", source: "farm-imagery", minzoom: 10 });
           installTerrain(map);
-          const emptyFeatures = { type: "FeatureCollection", features: [] };
-          map.addSource("farm-lots", { type: "geojson", data: emptyFeatures });
-          map.addLayer({ id: "farm-lots-fill", type: "fill", source: "farm-lots", paint: { "fill-color": "#d98a32", "fill-opacity": 0.28 } });
-          map.addLayer({ id: "farm-lots-outline", type: "line", source: "farm-lots", paint: { "line-color": "#ffb24f", "line-width": 2.5 } });
-          map.addSource("farm-lot-draft", { type: "geojson", data: emptyFeatures });
-          map.addLayer({ id: "farm-lot-draft-fill", type: "fill", source: "farm-lot-draft", paint: { "fill-color": "#ff9a35", "fill-opacity": 0.24 } });
-          map.addLayer({ id: "farm-lot-draft-outline", type: "line", source: "farm-lot-draft", paint: { "line-color": "#ffd28a", "line-width": 2, "line-dasharray": [2, 1.5] } });
           addLandGeography(map);
-          addPlaceLabels(map, false);
+          addPlaceLabels(map, false, "land");
           setMapReady(true);
         });
       } catch {
@@ -1634,39 +1589,6 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
       setMapReady(false);
     };
   }, [screen, selectedCountry, farmCenter]);
-
-  useEffect(() => {
-    if (!mapReady) return;
-    mapRef.current?.getSource("farm-lots")?.setData?.({ type: "FeatureCollection", features: lots.filter((lot) => lot.coordinates && lot.coordinates.length >= 3).map((lot, index) => lotFeature(lot, index, farmCenter)) });
-  }, [lots, mapReady, farmCenter]);
-
-  useEffect(() => {
-    if (!mapReady) return;
-    const ring = [...draftPoints];
-    if (ring.length >= 3) ring.push(ring[0]);
-    const features: PolygonFeature[] = draftPoints.length >= 3
-      ? [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } }]
-      : [];
-    mapRef.current?.getSource("farm-lot-draft")?.setData?.({ type: "FeatureCollection", features });
-  }, [draftPoints, mapReady]);
-
-  useEffect(() => {
-    if (!mapReady) return;
-    const map = mapRef.current;
-    if (!map) return;
-    if (stepIndex < 4) {
-      map.getSource("game-voyage")?.setData?.({ type: "FeatureCollection", features: [] });
-      map.getSource("game-voyage-points")?.setData?.({ type: "FeatureCollection", features: [] });
-      map.flyTo({ center: farmCenter, zoom: selectedCountry ? 11 : 11.4, duration: 900 });
-      return;
-    }
-    const port = ports[destination] ?? ports.Rotterdam;
-    const shipPosition: [number, number] = stepIndex === 4 ? (destination === "New York" ? [-77, 28] : [-39, 40]) : port.coordinates;
-    const mapCenter: [number, number] = destination === "New York" ? [-74, 26] : [-38, 30];
-    map.getSource("game-voyage")?.setData?.({ type: "FeatureCollection", features: [voyagePath(destination)] });
-    map.getSource("game-voyage-points")?.setData?.(voyagePoints(shipPosition, destination));
-    map.flyTo({ center: mapCenter, zoom: destination === "New York" ? 2.4 : 2.1, duration: 1200 });
-  }, [stepIndex, mapReady, destination, farmCenter, selectedCountry]);
 
   useEffect(() => {
     if (screen !== "farm" || !mapReady) return;
@@ -1707,10 +1629,6 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
 
   function returnToGlobalViewer() {
     setMenuOpen(false);
-    if (screen === "farm") {
-      router.push("/explore");
-      return;
-    }
     setSelectedDepartment(null);
     setSelectedCountry(null);
     setSelectedSatelliteId(null);
@@ -1766,54 +1684,6 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
     setPlaceLabelsVisible((visible) => !visible);
   }
 
-  function returnToColombiaViewer() {
-    setMenuOpen(false);
-    router.push("/explore?country=Colombia");
-  }
-
-  function advanceMission() {
-    if (stepIndex === 0) setNotice(`${lotName} sembrado con café. ¡Vamos a ver cómo crece!`);
-    else if (stepIndex === 1) setNotice("Pasaron 90 días. El lote está listo para cosechar.");
-    else if (stepIndex === 2) setNotice("Cosecha registrada: 420 kg de café cereza.");
-    else if (stepIndex === 3) setNotice(`Pedido empacado y listo para ${destination}.`);
-    else if (stepIndex === 4) setNotice(`El barco va rumbo a ${destination}.`);
-    else {
-      setNotice("Nueva partida lista.");
-      setStepIndex(-1);
-    }
-    setStepIndex((value) => value === steps.length - 1 ? 0 : value + 1);
-  }
-
-  function updateActiveLot(property: keyof FarmLot, value: string) {
-    setLots((current) => current.map((lot, index) => index === activeLotIndex ? { ...lot, [property]: value } : lot));
-  }
-
-  function addLot() {
-    if (lots.length >= 4) return;
-    const nextIndex = lots.length + 1;
-    setLots((current) => [...current, { name: `Lote nuevo ${nextIndex}`, destination: "Rotterdam" }]);
-    setActiveLotIndex(lots.length);
-    setStepIndex(0);
-  }
-
-  function toggleLotDrawing() {
-    if (drawMode) {
-      if (draftPoints.length < 3) {
-        setNotice("Marca al menos tres esquinas en el mapa para guardar el límite del lote.");
-        return;
-      }
-      setLots((current) => current.map((lot, index) => index === activeLotIndex ? { ...lot, coordinates: draftPoints } : lot));
-      setNotice(`Límite georreferenciado: ${draftPoints.length} puntos guardados en ${lotName}.`);
-      setDraftPoints([]);
-      setDrawMode(false);
-      return;
-    }
-    setDraftPoints([]);
-    setDrawMode(true);
-    setNotice("Toca el mapa para marcar las esquinas del lote.");
-    mapElement.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
-
   return (
     <main className={styles.game} data-game-page>
       <header className={styles.topbar}>
@@ -1828,7 +1698,11 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
       </header>
 
       <div className={`${styles.viewerActions} ${styles.viewerActionsExplore}`} aria-label="Controles del visor">
-        <button type="button" aria-label="Visor global" title="Visor global" aria-pressed={screen === "orbit" && !isFullMap && !selectedCountry} onClick={returnToGlobalViewer}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3.4 12h17.2M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0-18M4.8 7.3h14.4M4.8 16.7h14.4" /></svg><span>VISOR<br />GLOBAL</span></button>
+        {screen === "farm" ? <Link href="/explore" onClick={rememberLandView} aria-label="Visor global" title="Visor global">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3.4 12h17.2M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0-18M4.8 7.3h14.4M4.8 16.7h14.4" /></svg><span>VISOR<br />GLOBAL</span>
+        </Link> : <button type="button" aria-label={screen === "orbit" && landReturnUrl ? "Visor central" : "Visor global"} title={screen === "orbit" && landReturnUrl ? "Volver a la vista anterior de Land" : "Visor global"} aria-pressed={!landReturnUrl && screen === "orbit" && !isFullMap && !selectedCountry} onClick={screen === "orbit" && landReturnUrl ? () => router.push(landReturnUrl) : returnToGlobalViewer}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3.4 12h17.2M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0-18M4.8 7.3h14.4M4.8 16.7h14.4" /></svg><span>VISOR<br />{screen === "orbit" && landReturnUrl ? "CENTRAL" : "GLOBAL"}</span>
+        </button>}
         <button type="button" aria-label="Centrar GPS" title="Centrar en la ubicación GPS del dispositivo" onClick={centerOnGps}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" /><path d="M12 1v4M12 19v4M1 12h4m14 0h4" /></svg><span>CENTRAR<br />GPS</span></button>
         <button type="button" aria-label={hillshadeVisible ? "Sombra encendida; apagar" : "Sombra apagada; encender"} title="Sombreado del relieve" aria-pressed={hillshadeVisible} onClick={toggleHillshade}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 3v18a9 9 0 0 0 0-18Z" /></svg><span>SOMBRA<br /><b className={hillshadeVisible ? styles.shadowOn : styles.shadowOff}>{hillshadeVisible ? "ON" : "OFF"}</b></span></button>
         <button type="button" aria-label="Etiquetas geográficas" title={placeLabelsVisible ? "Ocultar nombres de lugares" : "Mostrar nombres de lugares"} aria-pressed={placeLabelsVisible} onClick={togglePlaceLabels}>
@@ -1838,7 +1712,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
       </div>
 
       {screen === "farm" && <LandWorkspace map={mapReady ? altitudeMap : null} menuAnchor={menuOpen ? landMenuAnchor : null}
-        onCloseMenu={() => setMenuOpen(false)} onPlacementLimitChange={setFarmPlacementLimit} />}
+        onCloseMenu={() => setMenuOpen(false)} onPlacementLimitChange={setFarmPlacementLimit} onFocusLimitChange={setLandFocusLimit} />}
 
       {screen === "satellite" && (
         <div className={styles.satelliteFocus} style={{ "--satellite-accent": currentSatellite.color } as CSSProperties}>
@@ -1876,9 +1750,12 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
             </button>
             <div className={styles.cardBody}>
               <div className={styles.cardTitleRow}>
-                <span className={styles.cardTag}>{currentSatellite.tag}</span>
-                <span className={styles.satelliteTitleSeparator} aria-hidden="true">·</span>
-                <h2 title={currentSatellite.purpose}>{currentSatellite.purpose}</h2>
+                <span className={`${styles.cardTag} ${currentSatellite.id === "gpmCore" || currentSatellite.id === "sentinel1" ? styles.cardTagThreeLines : ""}`}>{currentSatellite.tag}</span>
+                <span className={styles.satelliteTitleSeparator} aria-hidden="true">&gt;</span>
+                <h2 className={currentSatellite.id === "sentinel1" || currentSatellite.id === "gpmCore" ? styles.cardPurposeThreeLines : undefined} title={currentSatellite.purpose}>
+                  {currentSatellite.id === "sentinel1" ? <>Observa el flujo<br />de agua<br />terrestre</> :
+                    currentSatellite.id === "gpmCore" ? <>Observa el flujo<br />de agua<br />atmosférico</> : currentSatellite.purpose}
+                </h2>
               </div>
               <p title={currentSatellite.detail}>{currentSatellite.detail}</p>
               <div className={styles.specGrid}>
@@ -1924,8 +1801,8 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
             />
             <nav className={`${styles.mapNavigation} ${styles.farmNavigation}`} aria-label="Navegación de Explore Inside">
               <div className={styles.mapNavigationLeft}>
-                <button type="button" onClick={returnToGlobalViewer} aria-label="Volver al visor global">↙ <span>VOLVER AL GLOBO</span></button>
-                <button className={styles.mapNavigationColombia} type="button" onClick={returnToColombiaViewer} aria-label="Volver al visor Colombia">↙ <span>VOLVER A COLOMBIA</span></button>
+                <Link href="/explore" onClick={rememberLandView} aria-label="Volver al visor global">↙ <span>VOLVER AL GLOBO</span></Link>
+                <Link className={styles.mapNavigationColombia} href="/explore?country=Colombia" aria-label="Volver al visor Colombia">↙ <span>VOLVER A COLOMBIA</span></Link>
               </div>
             </nav>
             <div className={`${styles.mapNotice} ${styles.mapNoticeInside}`} role="status">

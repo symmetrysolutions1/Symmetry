@@ -51,31 +51,28 @@
 .quickBubbleIcon { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border: 1px solid rgba(255,78,32,.72); border-radius: 50%; background: rgba(19,25,29,.86); color: #ff4e20; }
 .quickBubbleIcon > svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; }
 .quickMenuSatellites {
-  max-height: calc(100dvh - 86px - env(safe-area-inset-bottom, 0px));
   gap: 3px;
   padding: 8px 7px;
-  overflow-y: auto;
   background: var(--menu-bubble-surface);
   border-color: #273138;
   box-shadow: 0 0 0 1px #20282e, 0 0 0 2px #192126, inset 0 0 0 1px #192126;
   backdrop-filter: none;
 }
-.quickMenuSatellites > button { width: 132px; height: 34px; }
-.quickMenuSatellites > button small { color: var(--orange); font-weight: 700; text-shadow: none; }
+.quickMenuSatellites > button { width: 132px; height: 38px; }
+.quickMenuSatellites:not(.quickMenuLand) > button small { color: var(--orange); font-weight: 700; text-shadow: 0 0 5px var(--orange), 0 0 12px color-mix(in srgb, var(--orange) 55%, transparent); }
 .quickMenu.quickMenuLand > button { width: 190px; height: 46px; }
 .quickMenuLand .quickBubbleIcon { width: 46px; height: 46px; flex-basis: 46px; overflow: hidden; }
 .quickMenuLand .quickBubbleIcon img { width: 100%; height: 100%; object-fit: contain; transform: scale(1.438); }
 .quickMenuLand > button small { white-space: nowrap; }
 .quickMenuSatellites .quickBubbleIcon { border-color: var(--menu-bubble-border); background: var(--menu-bubble-surface); box-shadow: none; }
-.quickMenu.quickMenuSatellites:not(.quickMenuLand) > button { height: 40px; }
-.quickMenuSatellites:not(.quickMenuLand) .quickBubbleIcon { width: 40px; height: 40px; flex-basis: 40px; }
+.quickMenuSatellites:not(.quickMenuLand) .quickBubbleIcon { width: 35px; height: 35px; flex-basis: 35px; }
 .viewerActions { position: fixed; z-index: 95; right: 4px; bottom: calc(env(safe-area-inset-bottom, 0px) + 68px); left: auto; display: grid; justify-items: center; gap: 14px; }
-.viewerActions > button { display: grid; width: 56px; height: auto; align-content: center; justify-items: center; gap: 3px; padding: 0; border: 0; border-radius: 0; background: transparent; color: #ff4e20; cursor: pointer; box-shadow: none; }
-.viewerActions > button svg { box-sizing: border-box; width: 24px; height: 24px; padding: 4px; border: 1px solid transparent; border-radius: 50%; background: #030609; box-shadow: 0 0 8px rgba(255,78,32,.3); fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; transition: background .16s ease, box-shadow .16s ease; }
-.viewerActions > button:hover svg, .viewerActions > button:focus-visible svg, .viewerActions > button[aria-pressed="true"] svg { border-color: transparent; background: #030609; box-shadow: 0 0 12px rgba(255,78,32,.72), 0 0 24px rgba(255,78,32,.3); }
+.viewerActions > button, .viewerActions > a { display: grid; width: 56px; height: auto; align-content: center; justify-items: center; gap: 3px; padding: 0; border: 0; border-radius: 0; background: transparent; color: #ff4e20; cursor: pointer; box-shadow: none; text-decoration: none; }
+.viewerActions > button svg, .viewerActions > a svg { box-sizing: border-box; width: 24px; height: 24px; padding: 4px; border: 1px solid transparent; border-radius: 50%; background: #030609; box-shadow: 0 0 8px rgba(255,78,32,.3); fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; transition: background .16s ease, box-shadow .16s ease; }
+.viewerActions > button:hover svg, .viewerActions > a:hover svg, .viewerActions > button:focus-visible svg, .viewerActions > a:focus-visible svg, .viewerActions > button[aria-pressed="true"] svg { border-color: transparent; background: #030609; box-shadow: 0 0 12px rgba(255,78,32,.72), 0 0 24px rgba(255,78,32,.3); }
 .viewerActions > button:nth-child(3) svg { box-shadow: 0 0 8px rgba(255,85,77,.34); }
 .viewerActions > button:nth-child(3)[aria-pressed="true"] svg { box-shadow: 0 0 12px rgba(117,213,138,.78), 0 0 24px rgba(117,213,138,.32); }
-.viewerActions > button span { justify-self: center; color: #eee9dc; font: 10px var(--mono,monospace); letter-spacing: .03em; text-align: center; white-space: nowrap; }
+.viewerActions > button span, .viewerActions > a span { justify-self: center; color: #eee9dc; font: 10px var(--mono,monospace); letter-spacing: .03em; text-align: center; white-space: nowrap; }
 .viewerActions .shadowOn { color: #75d58a; font-weight: 700; }
 .viewerActions .shadowOff { color: #ff554d; font-weight: 700; }
 .soundButton { display: flex; align-items: center; gap: 7px; padding: 8px 10px; border: 1px solid rgba(255,255,255,.15); border-radius: 20px; background: transparent; color: #b1b7aa !important; cursor: pointer; font: 8px var(--mono, monospace) !important; letter-spacing: .1em; }
@@ -283,10 +280,10 @@
   .quickMenu { top: calc(100% + 8px); right: 0; gap: 4px; padding: 8px 7px; }
   .quickMenu > button { width: 132px; height: 38px; }
   .quickMenuSatellites { gap: 3px; padding: 8px 7px; }
-  .quickMenuSatellites > button { width: 132px; height: 34px; }
+  .quickMenuSatellites > button { width: 132px; height: 38px; }
   .viewerActions { right: 2px; bottom: calc(env(safe-area-inset-bottom, 0px) + 64px); left: auto; gap: 12px; }
-  .viewerActions > button { width: 56px; height: auto; }
-  .viewerActions > button svg { width: 22px; height: 22px; }
+  .viewerActions > button, .viewerActions > a { width: 56px; height: auto; }
+  .viewerActions > button svg, .viewerActions > a svg { width: 22px; height: 22px; }
 }
 
 @keyframes satelliteCardCenterIn {
@@ -586,7 +583,7 @@
   pointer-events: none;
 }
 .mapNavigationLeft { display: grid; justify-items: start; gap: 6px; }
-.mapNavigation button {
+.mapNavigation :is(button, a) {
   display: inline-flex;
   min-height: 36px;
   align-items: center;
@@ -601,12 +598,13 @@
   letter-spacing: .06em;
   pointer-events: auto;
   backdrop-filter: blur(12px);
+  text-decoration: none;
 }
-.mapNavigation button:hover { border-color: var(--orange); background: rgba(15, 19, 17, .92); }
-.mapNavigation button span { color: var(--orange); }
-.mapNavigation button.mapNavigationColombia { border-color: rgba(217, 255, 100, .4); background: rgba(31, 43, 21, .82); color: #e8f3ce; }
-.mapNavigation button.mapNavigationColombia span { color: #d9ff64; }
-.mapNavigation button.mapNavigationColombia:hover { border-color: #d9ff64; background: rgba(53, 71, 31, .9); }
+.mapNavigation :is(button, a):hover { border-color: var(--orange); background: rgba(15, 19, 17, .92); }
+.mapNavigation :is(button, a) span { color: var(--orange); }
+.mapNavigation :is(button, a).mapNavigationColombia { border-color: rgba(217, 255, 100, .4); background: rgba(31, 43, 21, .82); color: #e8f3ce; }
+.mapNavigation :is(button, a).mapNavigationColombia span { color: #d9ff64; }
+.mapNavigation :is(button, a).mapNavigationColombia:hover { border-color: #d9ff64; background: rgba(53, 71, 31, .9); }
 .mapNotice {
   position: absolute;
   z-index: 24;
@@ -832,10 +830,10 @@
   grid-auto-rows: var(--explore-dock-row);
   gap: var(--explore-dock-gap);
 }
-.viewerActionsExplore > button { width: 100%; min-height: var(--explore-dock-row); }
+.viewerActionsExplore > button, .viewerActionsExplore > a { width: 100%; min-height: var(--explore-dock-row); }
 @media (max-width: 620px) {
   .game { --explore-dock-width: 44px; --explore-dock-gap: 4px; --explore-zoom-size: 26px; }
-  .viewerActionsExplore > button span { font-size: 8px; }
+  .viewerActionsExplore > button span, .viewerActionsExplore > a span { font-size: 8px; }
 }
 
 /* A focused satellite stays in the foreground while its associated data stays alongside it. */
@@ -869,6 +867,7 @@
   border-radius: 999px;
   background: #101820;
   color: #f4f3ed;
+  transform: translateY(-44px);
 }
 .satelliteSelector strong {
   min-width: 0;
@@ -941,7 +940,7 @@
   border-radius: 14px;
   background: #111b23;
   box-shadow: 0 16px 44px #05090ba8;
-  transform: none;
+  transform: translateY(-24px);
   animation: none;
   pointer-events: auto;
 }
@@ -962,13 +961,18 @@
 }
 .satelliteFocus .cardBody { flex: none; padding: 10px 12px 9px; }
 .satelliteFocus .cardTitleRow {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 45%) 12px minmax(0, 1fr);
   align-items: center;
-  gap: 6px;
+  gap: 0;
+  margin-inline: -4px;
   margin-bottom: 6px;
 }
 .satelliteFocus .cardTag {
-  flex: 0 1 34%;
+  box-sizing: border-box;
+  width: 100%;
+  text-align: center;
+  display: -webkit-box;
   padding: 3px 4px;
   border: 1px solid var(--satellite-accent);
   border-radius: 2px;
@@ -976,22 +980,31 @@
   font: 600 8px/1.3 var(--telemetry, monospace);
   letter-spacing: .02em;
   overflow-wrap: anywhere;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
-.satelliteTitleSeparator { flex: none; color: var(--satellite-accent); }
+.satelliteFocus .cardTagThreeLines { -webkit-line-clamp: 3; }
+.satelliteFocus .satelliteTitleSeparator { align-self: center; color: #fff; font: 400 10px/1 var(--future, sans-serif); text-align: center; }
 .satelliteFocus .cardBody h2 {
-  flex: 1;
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  width: auto;
   min-width: 0;
   margin: 0;
-  color: #f4f3ed;
+  color: #f3fcff;
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
-  font: 600 clamp(11px, 1.05vw, 13px)/1.25 var(--future, sans-serif);
+  font: 400 clamp(7px, .72vw, 8.5px)/1.16 var(--future, sans-serif);
   text-transform: uppercase;
+  text-align: center;
   letter-spacing: 0;
   overflow-wrap: anywhere;
+  text-shadow: 0 0 4px #eefaffc9, 0 0 9px #9adce9a8;
 }
+.satelliteFocus .cardPurposeThreeLines { min-height: 3.75em; line-height: 1.25; }
 .satelliteFocus .cardBody > p {
   margin: 0;
   color: #e0e5df;
@@ -1018,7 +1031,7 @@
   display: block;
   width: calc(100% - 16px);
   flex: none;
-  height: clamp(98px, 18svh, 142px);
+  height: clamp(138px, 24svh, 188px);
   margin: 0 8px;
   padding: 0;
   overflow: hidden;
@@ -1045,10 +1058,11 @@
 @media (max-width: 680px) {
   .satelliteFocus {
     right: 8px;
-    grid-template-columns: minmax(0, 1fr) clamp(10px, 3vw, 25px) minmax(0, 53%);
+    grid-template-columns: minmax(0, 1fr) clamp(10px, 3vw, 25px) minmax(0, 62%);
     width: calc(100% - 16px);
   }
   .satelliteStage { height: min(49svh, 245px); }
+  .satelliteSelector { transform: translateY(-20px); }
   .satelliteSelector { grid-template-columns: 27px minmax(0, 1fr) 27px; }
   .satelliteSelector strong { font-size: 10px; }
   .satelliteSelector button { min-height: 28px; }
@@ -1058,11 +1072,13 @@
   .satelliteFocus .cardControls { gap: 4px; padding: 4px 6px 4px 8px; }
   .satelliteFocus .cardControls .backButton { gap: 4px; font-size: 9px !important; }
   .satelliteFocus .cardClose { flex: 0 0 25px; }
-  .satelliteReferencePhoto { height: clamp(68px, 15svh, 100px); }
+  .satelliteReferencePhoto { height: clamp(88px, 19svh, 122px); }
   .satelliteFocus .cardBody { padding: 8px 10px; }
-  .satelliteFocus .cardTitleRow { gap: 5px; }
-  .satelliteFocus .cardTag { padding: 4px; font-size: 8px; }
-  .satelliteFocus .cardBody h2 { font-size: 10px; }
+  .satelliteFocus .cardTitleRow { gap: 0; }
+  .satelliteFocus .cardTag { width: 100%; min-height: 3.8em; padding: 4px 5px; font-size: 8px; }
+  .satelliteFocus .satelliteTitleSeparator { font-size: 9px; }
+  .satelliteFocus .satelliteCard { transform: translateY(-10px); }
+  .satelliteFocus .cardBody h2 { width: auto; font-size: 7px; line-height: 1.14; }
   .satelliteFocus .specGrid { gap: 6px; }
 }
 @media (max-height: 600px) {
@@ -1076,7 +1092,7 @@
 
 @media (max-width: 360px) {
   .satelliteFocus .cardBody { padding: 6px; }
-  .satelliteFocus .cardBody h2 { font-size: 9px; }
+  .satelliteFocus .cardBody h2 { font-size: 7.5px; }
   .satelliteFocus .specGrid strong { font-size: 8.5px; }
   .satelliteFocus .cardBody > p { line-height: 1.29; }
   .satelliteFocus .specGrid { margin-top: 6px; padding: 4px 0; }
