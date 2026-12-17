@@ -25,7 +25,7 @@ export const fertilizers = [
   { id: "potassium", name: "Potásico", use: "Apoya el vigor de la planta y el desarrollo del fruto.", effect: "Vigor reforzado" },
 ] as const;
 export type Fertilizer = (typeof fertilizers)[number]["id"];
-export type Farm = { id: string; name: string; center: Coordinate; houseLocation?: Coordinate; improvements: string[]; width?: number; depth?: number; bearing?: number; relief?: FarmRelief; structures?: FarmStructure[]; boundary?: Coordinate[] };
+export type Farm = { id: string; name: string; center: Coordinate; houseLocation?: Coordinate; houseBearing?: number; improvements: string[]; width?: number; depth?: number; bearing?: number; relief?: FarmRelief; structures?: FarmStructure[]; boundary?: Coordinate[] };
 export type Plot = {
   id: string;
   farmId: string;
@@ -54,8 +54,20 @@ export type Harvest = {
 };
 export type Land = { farms: Farm[]; plots: Plot[]; resources: LandResource[]; movements: Movement[]; notes: { id: string; text: string }[]; harvests: Harvest[] };
 export const emptyLand: Land = { farms: [], plots: [], resources: [], movements: [], notes: [], harvests: [] };
+export function farmNumber(name: string): number | null {
+  const match = /^Finca\s+0*(\d+)$/i.exec(name.trim());
+  return match ? Number(match[1]) : null;
+}
+
+export function nextFarmNumber(farms: Farm[]): number {
+  const used = new Set(farms.map((farm) => farmNumber(farm.name)).filter((value): value is number => value !== null));
+  let number = 1;
+  while (used.has(number)) number++;
+  return number;
+}
+
 export function createFarm(center: Coordinate, count: number, relief?: FarmRelief, width = 100, depth = 100, bearing = 0): Farm {
-  const farm = { center, name: `Finca ${count + 1}`, id: crypto.randomUUID(), improvements: [], relief, width, depth, bearing };
+  const farm = { center, name: `Finca ${String(count + 1).padStart(2, "0")}`, id: crypto.randomUUID(), improvements: [], relief, width, depth, bearing };
   return { ...farm, boundary: rectangle(farm, -width / 2, -depth / 2, width, depth) };
 }
 
@@ -94,6 +106,32 @@ export function toFarmMeters(farm: Pick<Farm, "center" | "bearing">, point: Coor
 export function fromFarmMeters(farm: Pick<Farm, "center" | "bearing">, east: number, north: number): Coordinate {
   const radians = (farm.bearing ?? 0) * Math.PI / 180;
   return fromMeters(farm, east * Math.cos(radians) - north * Math.sin(radians), east * Math.sin(radians) + north * Math.cos(radians));
+}
+
+export function transformFarmGeometry(farm: Farm, plots: Plot[], center: Coordinate, bearing: number): { farm: Farm; plots: Plot[] } {
+  const destination = { center, bearing };
+  const transform = (point: Coordinate) => fromFarmMeters(destination, ...toFarmMeters(farm, point));
+  const delta = bearing - (farm.bearing ?? 0);
+  return {
+    farm: {
+      ...farm,
+      center,
+      bearing,
+      houseLocation: transform(farm.houseLocation ?? farm.center),
+      houseBearing: ((farm.houseBearing ?? farm.bearing ?? 0) + delta + 360) % 360,
+      boundary: farmBoundary(farm).map(transform),
+      structures: farm.structures?.map((structure) => ({
+        ...structure,
+        location: transform(structure.location),
+        points: structure.points?.map(transform),
+      })),
+    },
+    plots: plots.map((plot) => plot.farmId === farm.id ? { ...plot, points: plot.points.map(transform) } : plot),
+  };
+}
+
+export function farmsIntersect(left: Farm, right: Farm) {
+  return overlaps(farmBoundary(left), farmBoundary(right));
 }
 
 export function sampleFarmRelief(center: Coordinate, heightAt: (point: Coordinate) => number | null, width = 100, depth = 100, bearing = 0): FarmRelief | undefined {
@@ -189,8 +227,7 @@ export function farmStructureError(farm: Farm, point: Coordinate, plots: Plot[],
 }
 
 export function farmHousePlacementError(farm: Farm, center: Coordinate, plots: Plot[]) {
-  const [east, north] = toFarmMeters(farm, center);
-  const house = rectangle(farm, east - 10, north - 8, 21.5, 17.5);
+  const house = farmHouseFootprint({ ...farm, houseLocation: center });
   if (house.some((point) => !insideOrOn(farmBoundary(farm), point))) return "Ubica la casa completamente dentro de la finca.";
   if (plots.some((plot) => plot.farmId === farm.id && overlaps(house, plot.points))) return "La casa no puede cubrir un lote.";
   if (farm.structures?.some((item) => {
@@ -201,8 +238,10 @@ export function farmHousePlacementError(farm: Farm, center: Coordinate, plots: P
 }
 
 export function farmHouseFootprint(farm: Farm): Coordinate[] {
-  const [east, north] = toFarmMeters(farm, farm.houseLocation ?? farm.center);
-  return rectangle(farm, east - 10, north - 8, 21.5, 17.5);
+  const center = farm.houseLocation ?? farm.center;
+  const orientation = { center, bearing: farm.houseBearing ?? farm.bearing ?? 0 };
+  return [fromFarmMeters(orientation, -10, -8), fromFarmMeters(orientation, 11.5, -8),
+    fromFarmMeters(orientation, 11.5, 9.5), fromFarmMeters(orientation, -10, 9.5)];
 }
 
 export function area(farm: Farm, points: Coordinate[]) {
