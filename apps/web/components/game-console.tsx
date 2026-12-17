@@ -85,11 +85,13 @@ function fitNoticePrompt(element: HTMLSpanElement | null, reset = true) {
   if (!element || !text || text.nodeType !== Node.TEXT_NODE) return;
   const range = document.createRange();
   range.selectNodeContents(text);
-  const initialSize = reset ? 8 : Number.parseFloat(element.style.fontSize) || 8;
-  for (let size = initialSize; size >= 4.5; size -= .25) {
+  const initialSize = reset ? 11 : Number.parseFloat(element.style.fontSize) || 11;
+  for (let size = initialSize; size >= 4.5; size -= .1) {
     element.style.fontSize = `${size}px`;
     const lineTops = new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top)));
-    if (lineTops.size <= 4) break;
+    const style = window.getComputedStyle(element);
+    const availableHeight = element.clientHeight - Number.parseFloat(style.paddingTop) - Number.parseFloat(style.paddingBottom);
+    if (lineTops.size <= 4 && range.getBoundingClientRect().height <= availableHeight + .5) break;
   }
 }
 
@@ -1405,8 +1407,8 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   useEffect(() => {
     let saved: string | null = null;
     try { saved = window.sessionStorage.getItem("symmetry.explore.land.return"); } catch { return; }
-    if (!saved || !/^\/explore\/inside(?:\?|$)/.test(saved)) return;
-    const frame = window.requestAnimationFrame(() => setLandReturnUrl(saved));
+    if (!saved || !/^\/(?:Land|explore\/inside)(?:\?|$)/.test(saved)) return;
+    const frame = window.requestAnimationFrame(() => setLandReturnUrl(saved.replace(/^\/explore\/inside/, "/Land")));
     return () => window.cancelAnimationFrame(frame);
   }, []);
 
@@ -1592,7 +1594,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
             imageryFailures += 1;
             if (imageryFailures === 1) {
               console.warn("Fallaron teselas de imágenes satelitales:", event.error);
-              setNotice("No se pudieron descargar algunas imágenes satelitales de alta resolución. Comprueba la conexión; el relieve puede seguir visible.");
+              setNotice("Algunas imágenes satelitales de alta resolución no cargaron. Revisa la conexión; el relieve sigue visible.");
             }
           } else {
             console.warn("Error recuperable del visor Land:", event?.sourceId ?? "sin fuente", event?.error);
@@ -1634,7 +1636,6 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
 
   useEffect(() => {
     if (screen !== "farm" || !mapReady || !altitudeMap) {
-      setLandCameraAltitude(null);
       return;
     }
     const native = altitudeMap as unknown as { on: (event: string, listener: () => void) => void; off: (event: string, listener: () => void) => void };
@@ -1689,7 +1690,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
       params.set("departmentLat", String(selectedDepartment.coordinates[1]));
     }
     const query = params.toString();
-    router.push(query ? `/explore/inside?${query}` : "/explore/inside");
+    router.push(query ? `/Land?${query}` : "/Land");
   }
 
   function returnToGlobalViewer() {
@@ -1763,7 +1764,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
       </header>
 
       <div className={`${styles.viewerActions} ${styles.viewerActionsExplore}`} aria-label="Controles del visor">
-        {screen === "farm" ? <button type="button" onClick={() => { rememberLandView(); window.location.assign("/explore"); }} aria-label="Visor global" title="Visor global">
+        {screen === "farm" ? <button type="button" onClick={() => { rememberLandView(); window.location.assign("/Explore"); }} aria-label="Visor global" title="Visor global">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3.4 12h17.2M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0-18M4.8 7.3h14.4M4.8 16.7h14.4" /></svg><span>VISOR<br />GLOBAL</span>
         </button> : <button type="button" aria-label={screen === "orbit" && landReturnUrl ? "Visor central" : "Visor global"} title={screen === "orbit" && landReturnUrl ? "Volver a la vista anterior de Land" : "Visor global"} aria-pressed={!landReturnUrl && screen === "orbit" && !isFullMap && !selectedCountry} onClick={screen === "orbit" && landReturnUrl ? () => window.location.assign(landReturnUrl) : returnToGlobalViewer}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3.4 12h17.2M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0-18M4.8 7.3h14.4M4.8 16.7h14.4" /></svg><span>VISOR<br />{screen === "orbit" && landReturnUrl ? "CENTRAL" : "GLOBAL"}</span>
@@ -1878,8 +1879,8 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
             />
             {(landCameraAltitude === null || landCameraAltitude > 1500) && <nav className={`${styles.mapNavigation} ${styles.farmNavigation}`} aria-label="Navegación de Explore Inside">
               <div className={styles.mapNavigationLeft}>
-                <button type="button" onClick={() => { rememberLandView(); window.location.assign("/explore"); }} aria-label="Volver al visor global">↙ <span>VOLVER AL GLOBO</span></button>
-                <button className={styles.mapNavigationColombia} type="button" onClick={() => window.location.assign("/explore?country=Colombia")} aria-label="Volver al visor Colombia">↙ <span>VOLVER A COLOMBIA</span></button>
+                <button type="button" onClick={() => { rememberLandView(); window.location.assign("/Explore"); }} aria-label="Volver al visor global">↙ <span>VOLVER AL GLOBO</span></button>
+                <button className={styles.mapNavigationColombia} type="button" onClick={() => window.location.assign("/Explore?country=Colombia")} aria-label="Volver al visor Colombia">↙ <span>VOLVER A COLOMBIA</span></button>
               </div>
             </nav>}
             <div className={`${styles.mapNotice} ${styles.mapNoticeInside}`} role="status">

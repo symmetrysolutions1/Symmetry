@@ -349,7 +349,12 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     const previous = focusReturn.current;
     focusReturn.current = null;
     onFocusLimitChange(null);
-    if (map && previous) (map as unknown as MapLibre).flyTo({ ...previous, duration: 650 });
+    if (map && previous) {
+      const native = map as unknown as MapLibre;
+      const target = new LngLat(previous.center[0], previous.center[1]);
+      const { zoom } = native.calculateCameraOptionsFromTo(target, 450 / Math.cos(previous.pitch * Math.PI / 180), target, 0);
+      native.flyTo({ ...previous, zoom: typeof zoom === "number" ? Math.min(native.getMaxZoom(), zoom) : previous.zoom, duration: 650 });
+    }
   }, [map, onFocusLimitChange]);
 
   const openMapFocus = useCallback((asset: FocusedAsset) => {
@@ -371,7 +376,10 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       ? Math.max(180, Math.max(owner.width ?? 100, owner.depth ?? 100) * 2.5)
       : asset.kind === "house" ? 150 : 110;
     const { zoom } = native.calculateCameraOptionsFromTo(target, focusHeight / Math.cos(pitch * Math.PI / 180), target, 0);
-    native.flyTo({ center: asset.center, zoom: typeof zoom === "number" ? Math.min(native.getMaxZoom(), zoom) : native.getMaxZoom(), pitch, duration: 750 });
+    const compactViewport = native.getCanvas().clientWidth < 620;
+    native.flyTo({ center: asset.center, zoom: typeof zoom === "number" ? Math.min(native.getMaxZoom(), zoom) : native.getMaxZoom(), pitch,
+      offset: compactViewport ? [Math.min(56, native.getCanvas().clientWidth * .16), Math.min(56, native.getCanvas().clientHeight * .12)] : [0, 0],
+      duration: 750 });
   }, [map, onFocusLimitChange, land.farms]);
 
   useEffect(() => {
@@ -407,6 +415,10 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         left: Math.min(result.left, item.x), right: Math.max(result.right, item.x),
         top: Math.min(result.top, item.y), bottom: Math.max(result.bottom, item.y),
       }), { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity });
+      const assetInView = bounds.right >= 0 && bounds.left <= canvas.clientWidth
+        && bounds.bottom >= 0 && bounds.top <= canvas.clientHeight;
+      menu.style.visibility = assetInView ? "visible" : "hidden";
+      if (!assetInView) return;
       let scaledWidth = width * scale, scaledHeight = height * scale;
       const rightSpace = canvas.clientWidth - bounds.right - 16;
       const leftSpace = bounds.left - 16;
@@ -420,8 +432,10 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       const overlapsAsset = (left: number, top: number, boxWidth: number, boxHeight: number) =>
         left < bounds.right + 8 && left + boxWidth > bounds.left - 8
         && top < bounds.bottom + 8 && top + boxHeight > bounds.top - 8;
-      const preferredLeft = canvas.clientWidth * .275;
-      const preferredTop = canvas.clientHeight * .177;
+      const preferredLeft = bounds.left - scaledWidth - 8;
+      const anchorBottom = bounds.top + Math.min((bounds.bottom - bounds.top) * .25, 32);
+      const preferredTop = anchorBottom - scaledHeight;
+      const sideTop = Math.max(safeTop, Math.min(preferredTop, canvas.clientHeight - scaledHeight - safeBottom));
       const rightFits = bounds.right + 8 + scaledWidth <= canvas.clientWidth - 8;
       const leftFits = bounds.left - 8 - scaledWidth >= 8;
       let left: number;
@@ -431,12 +445,12 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         && !overlapsAsset(preferredLeft, preferredTop, scaledWidth, scaledHeight)) {
         left = preferredLeft;
         top = preferredTop;
-      } else if (rightFits) {
-        left = bounds.right + 8;
-        top = Math.max(safeTop, Math.min(bounds.top + 2, canvas.clientHeight - scaledHeight - safeBottom));
       } else if (leftFits) {
         left = bounds.left - scaledWidth - 8;
-        top = Math.max(safeTop, Math.min(bounds.top + 2, canvas.clientHeight - scaledHeight - safeBottom));
+        top = sideTop;
+      } else if (rightFits) {
+        left = bounds.right + 8;
+        top = sideTop;
       } else {
         const horizontal = Math.max(8, Math.min(bounds.left, canvas.clientWidth - scaledWidth - 8));
         const below = bounds.bottom + 8;
@@ -683,7 +697,12 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       menu.style.maxWidth = Math.max(0, viewer.width - left - 12) + "px";
       const bottom = viewer.bottom - 12;
       const menuHeight = menu.offsetHeight;
-      const top = anchor.top + menuHeight <= bottom ? anchor.top : anchor.bottom - menuHeight;
+      const lastLotAction = tool === "lot" && submenuPage === "root"
+        ? menu.querySelector<HTMLElement>(":scope > button:last-of-type") : null;
+      const lastLotCenter = lastLotAction
+        ? lastLotAction.getBoundingClientRect().top + lastLotAction.offsetHeight / 2 - menu.getBoundingClientRect().top : null;
+      const top = lastLotCenter !== null ? anchor.top + anchor.height / 2 - lastLotCenter
+        : anchor.top + menuHeight <= bottom ? anchor.top : anchor.bottom - menuHeight;
       menu.style.top = Math.max(72, Math.min(top - viewer.top, bottom - viewer.top - menuHeight)) + "px";
     };
     position();
@@ -695,7 +714,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       observer.disconnect();
       window.removeEventListener("resize", position);
     };
-  }, [tool]);
+  }, [tool, submenuPage]);
 
   useEffect(() => {
     if (!map || map.getSource(sourceId)) return;
@@ -923,6 +942,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     if (!map || !loaded) return;
     const native = map as unknown as MapLibre;
     function handleClick({ lngLat, point: screenPoint }: MapMouseEvent) {
+      if (tool) { setTool(null); setSubmenuPage("root"); }
       const point: Coordinate = [lngLat.wrap().lng, lngLat.lat];
       if (mode === "insert" || mode === "add-lot" || mode === "build-animal") return;
       if ((mode === "farm-vertex" || mode === "vertex" || mode === "resource-draw") && farmDragMoved.current) { farmDragMoved.current = false; return; }
@@ -1106,9 +1126,11 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       setSize("");
       setMessage("");
     }
+    const handleDragStart = () => { if (tool) { setTool(null); setSubmenuPage("root"); } };
     native.on("click", handleClick);
-    return () => { native.off("click", handleClick); };
-  }, [map, loaded, land, farm, farmDraft, draft, houseDraft, mode, selected, vertex, tool, mapAction, panel, focusedAsset, openMapFocus, onFocusLimitChange]);
+    native.on("dragstart", handleDragStart);
+    return () => { native.off("click", handleClick); native.off("dragstart", handleDragStart); };
+  }, [map, loaded, land, farm, farmDraft, draft, houseDraft, mode, selected, vertex, tool, mapAction, panel, focusedAsset, openMapFocus, onFocusLimitChange, lotWidth, lotDepth]);
 
   useEffect(() => {
     if (!map || !loaded) return;
@@ -1500,11 +1522,11 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
 
   function selectFarmAction(action: "upgrades" | "animals") {
     if (!land.farms.length) { setMessage("Añade una finca antes de continuar."); return; }
-    setMapAction(null);
-    setMode(action === "upgrades" ? "select-farm-upgrades" : "select-farm-animals");
+    setMapAction(action === "animals" ? "animals" : null);
+    setMode(action === "upgrades" ? "select-farm-upgrades" : null);
     setTool(null);
     onCloseMenu();
-    setMessage(action === "upgrades" ? "Toca en el mapa la finca que quieres mejorar." : "Toca en el mapa la finca donde criarás animales.");
+    setMessage(action === "upgrades" ? "Toca en el mapa la finca que quieres mejorar." : "Elige cerdo, pollo o res y ubica el área dentro de una finca.");
     if (map && farm) {
       const height = Math.max(FARM_PLACEMENT_HEIGHT, Math.max(farm.width ?? 100, farm.depth ?? 100) * 1.3);
       const center = new LngLat(farm.center[0], farm.center[1]);
@@ -2197,7 +2219,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       <button type="button" onClick={() => { setMode(null); setMapAction(null); setHarvestIds([]); setMessage(""); }}>Cancelar</button>
     </section>}
     {mapAction && <section className={styles.mapActionCard} aria-label={mapAction === "upgrades" ? "Compras y mejoras de finca" : mapAction === "animals" ? "Construcción para animales" : mapAction === "plant" ? "Registrar siembra" : mapAction === "fertilizer" ? "Fertilizar lote" : "Registrar cosecha"}>
-      <header><h2>{mapAction === "upgrades" ? "COMPRAS Y MEJORAS · " + (farm?.name ?? "") : mapAction === "animals" ? "ANIMALES · " + (farm?.name ?? "") : mapAction === "plant" ? "NUEVA SIEMBRA" : mapAction === "fertilizer" ? "FERTILIZANTE" : "COSECHA"}</h2>
+      <header><h2>{mapAction === "upgrades" ? "COMPRAS Y MEJORAS · " + (farm?.name ?? "") : mapAction === "animals" ? "ANIMALES · " + (activeFarm?.name ?? "") : mapAction === "plant" ? "NUEVA SIEMBRA" : mapAction === "fertilizer" ? "FERTILIZANTE" : "COSECHA"}</h2>
         <button type="button" aria-label="Cerrar opciones" onClick={closeMapAction}>×</button></header>
       {mapAction === "upgrades" && farm && improvements.map((item) => {
         const installed = farm.improvements.includes(item.id);
@@ -2205,9 +2227,9 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
           {item.name} · {installed ? "Instalado" : money.format(item.cost)}
         </LandAction>;
       })}
-      {mapAction === "animals" && farm && livestock.map((item) => {
-        const built = farm.structures?.some((entry) => entry.kind === item.id);
-        const purchased = farm.improvements.includes(item.id);
+      {mapAction === "animals" && activeFarm && livestock.map((item) => {
+        const built = activeFarm.structures?.some((entry) => entry.kind === item.id);
+        const purchased = activeFarm.improvements.includes(item.id);
         return <LandAction key={item.id} model={item.model} disabled={built} onClick={() => startAnimalBuild(item)}>
           {item.name} · {built ? "Construido" : purchased ? "Listo para ubicar" : money.format(item.cost)} · {item.width} × {item.depth} m
         </LandAction>;
@@ -2249,7 +2271,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       </button>)}
     </nav>
 
-    {tool && <section ref={submenu} className={[viewerStyles.quickMenu, viewerStyles.quickMenuSatellites, viewerStyles.quickMenuLand, styles.submenu, tool === "lot" ? styles.lotSubmenu : ""].filter(Boolean).join(" ")} aria-label={tools.find((item) => item.id === tool)?.name}>
+    {tool && <section ref={submenu} className={[viewerStyles.quickMenu, viewerStyles.quickMenuSatellites, viewerStyles.quickMenuLand, styles.submenu].join(" ")} aria-label={tools.find((item) => item.id === tool)?.name}>
       {submenuPage !== "root" && <div className={styles.submenuHeader}>
         <button className={styles.submenuBack} type="button" aria-label="Volver al menú anterior" onClick={() => { setSubmenuPage("root"); setFarmDraft(undefined); setConfirmFarmDelete(false); setMode(null); }}>
           <span aria-hidden="true">‹</span>
