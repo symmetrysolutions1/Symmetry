@@ -180,6 +180,31 @@ function FourWayMoveIcon() {
   </svg>;
 }
 
+function coordinateInsidePolygon(point: Coordinate, polygon: Coordinate[]) {
+  let inside = false;
+  for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index++) {
+    const [x, y] = polygon[index];
+    const [previousX, previousY] = polygon[previous];
+    const crosses = (y > point[1]) !== (previousY > point[1])
+      && point[0] < ((previousX - x) * (point[1] - y)) / (previousY - y || Number.EPSILON) + x;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
+function resourceRectangle(center: Coordinate, latitude: number): Coordinate[] {
+  const halfWidth = 50, halfHeight = 16, corner = 8;
+  const metersPerDegreeLat = 111_320;
+  const metersPerDegreeLng = metersPerDegreeLat * Math.max(.15, Math.cos(latitude * Math.PI / 180));
+  const offsets: Array<[number, number]> = [
+    [-halfWidth + corner, -halfHeight], [halfWidth - corner, -halfHeight],
+    [halfWidth, -halfHeight + corner], [halfWidth, halfHeight - corner],
+    [halfWidth - corner, halfHeight], [-halfWidth + corner, halfHeight],
+    [-halfWidth, halfHeight - corner], [-halfWidth, -halfHeight + corner],
+  ];
+  return offsets.map(([east, north]) => [center[0] + east / metersPerDegreeLng, center[1] + north / metersPerDegreeLat]);
+}
+
 function placementCenter(map: MapLibre): Coordinate {
   const canvas = map.getCanvas();
   const { lng, lat } = map.unproject([canvas.clientWidth / 2, canvas.clientHeight / 2]).wrap();
@@ -343,8 +368,8 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     const pitch = 50;
     const owner = land.farms.find((item) => item.id === asset.farmId);
     const focusHeight = asset.kind === "farm" && owner
-      ? Math.max(120, Math.max(owner.width ?? 100, owner.depth ?? 100) * 1.6)
-      : 80;
+      ? Math.max(180, Math.max(owner.width ?? 100, owner.depth ?? 100) * 2.5)
+      : asset.kind === "house" ? 150 : 110;
     const { zoom } = native.calculateCameraOptionsFromTo(target, focusHeight / Math.cos(pitch * Math.PI / 180), target, 0);
     native.flyTo({ center: asset.center, zoom: typeof zoom === "number" ? Math.min(native.getMaxZoom(), zoom) : native.getMaxZoom(), pitch, duration: 750 });
   }, [map, onFocusLimitChange, land.farms]);
@@ -376,20 +401,46 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     const update = () => {
       const canvas = native.getCanvas();
       const width = menu.offsetWidth, height = menu.offsetHeight;
-      const scale = Math.max(.715, Math.min(1.1, 1.1 * 2 ** ((native.getZoom() - 17.5) * .2)));
-      menu.style.setProperty("--focus-menu-scale", String(scale));
-      const scaledWidth = width * scale, scaledHeight = height * scale;
+      let scale = Math.max(.62, Math.min(1.1, 1.1 * 2 ** ((native.getZoom() - 17.5) * .2)));
       const projected = focusedAsset.points.map((coordinate) => native.project(coordinate));
       const bounds = projected.reduce((result, item) => ({
         left: Math.min(result.left, item.x), right: Math.max(result.right, item.x),
         top: Math.min(result.top, item.y), bottom: Math.max(result.bottom, item.y),
       }), { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity });
-      const wantedLeft = bounds.right + 8;
-      const left = Math.max(8, Math.min(wantedLeft, canvas.clientWidth - scaledWidth - 8));
-      const alignedTop = bounds.top + 2 <= canvas.clientHeight - scaledHeight - 45 ? bounds.top + 2 : bounds.bottom - scaledHeight - 2;
-      const top = Math.max(75, Math.min(alignedTop, canvas.clientHeight - scaledHeight - 45));
-      // CSS scales around the menu center, so compensate to keep its visible edge
-      // next to the selected object and inside the viewport.
+      let scaledWidth = width * scale, scaledHeight = height * scale;
+      const rightSpace = canvas.clientWidth - bounds.right - 16;
+      const leftSpace = bounds.left - 16;
+      if (Math.max(rightSpace, leftSpace) < scaledWidth && Math.max(rightSpace, leftSpace) > width * .46) {
+        scale = Math.max(.46, Math.min(scale, Math.max(rightSpace, leftSpace) / width));
+        scaledWidth = width * scale;
+        scaledHeight = height * scale;
+      }
+      menu.style.setProperty("--focus-menu-scale", String(scale));
+      const safeTop = 75, safeBottom = 45;
+      const rightFits = bounds.right + 8 + scaledWidth <= canvas.clientWidth - 8;
+      const leftFits = bounds.left - 8 - scaledWidth >= 8;
+      let left: number;
+      let top: number;
+      if (rightFits) {
+        left = bounds.right + 8;
+        top = Math.max(safeTop, Math.min(bounds.top + 2, canvas.clientHeight - scaledHeight - safeBottom));
+      } else if (leftFits) {
+        left = bounds.left - scaledWidth - 8;
+        top = Math.max(safeTop, Math.min(bounds.top + 2, canvas.clientHeight - scaledHeight - safeBottom));
+      } else {
+        const horizontal = Math.max(8, Math.min(bounds.left, canvas.clientWidth - scaledWidth - 8));
+        const below = bounds.bottom + 8;
+        const above = bounds.top - scaledHeight - 8;
+        left = horizontal;
+        if (below + scaledHeight <= canvas.clientHeight - safeBottom) top = below;
+        else if (above >= safeTop) top = above;
+        else {
+          // Keep the entire focused asset visible when it fills the viewport.
+          // The larger focus framing above normally leaves a side for the menu.
+          left = Math.max(8, Math.min(bounds.right + 8, canvas.clientWidth - scaledWidth - 8));
+          top = Math.max(safeTop, Math.min(bounds.top, canvas.clientHeight - scaledHeight - safeBottom));
+        }
+      }
       menu.style.left = left + (width - scaledWidth) / 2 + "px";
       menu.style.top = top + (height - scaledHeight) / 2 + "px";
     };
@@ -429,6 +480,18 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       const nearest = vertices.map((position, index) => ({ index, screen: native.project(position) }))
         .map(({ index, screen }) => ({ index, distance: Math.hypot(event.point.x - screen.x, event.point.y - screen.y) }))
         .sort((a, b) => a.distance - b.distance)[0];
+      if ((!nearest || nearest.distance > 18) && mode === "resource-draw" && coordinateInsidePolygon([event.lngLat.wrap().lng, event.lngLat.lat], vertices)) {
+        farmDragTarget.current = "area";
+        farmDragVertex.current = null;
+        farmDragMoved.current = false;
+        farmDragStart.current = [event.point.x, event.point.y];
+        farmDragAreaStart.current = [event.lngLat.wrap().lng, event.lngLat.lat];
+        farmDragAreaPointsStart.current = vertices.slice();
+        native.dragPan.disable();
+        setCursor("grab");
+        event.preventDefault();
+        return;
+      }
       if ((!nearest || nearest.distance > 18) && mode === "vertex" && farm && farmContainsPoint({ ...farm, boundary: vertices }, [event.lngLat.wrap().lng, event.lngLat.lat])) {
         farmDragTarget.current = "area";
         farmDragVertex.current = null;
@@ -465,14 +528,14 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         event.preventDefault();
         return;
       }
-      if (farmDragTarget.current === "area" && farm && farmDragAreaStart.current && farmDragAreaPointsStart.current) {
+      if (farmDragTarget.current === "area" && farmDragAreaStart.current && farmDragAreaPointsStart.current) {
         const start = farmDragStart.current;
         if (start && Math.hypot(event.point.x - start[0], event.point.y - start[1]) > 2) farmDragMoved.current = true;
         const current: Coordinate = [event.lngLat.wrap().lng, event.lngLat.lat];
         const deltaLng = current[0] - farmDragAreaStart.current[0];
         const deltaLat = current[1] - farmDragAreaStart.current[1];
         const moved = farmDragAreaPointsStart.current.map(([lng, lat]) => [lng + deltaLng, lat + deltaLat] as Coordinate);
-        if (!farmContainsFootprint(farm, moved)) {
+        if (mode === "vertex" && farm && !farmContainsFootprint(farm, moved)) {
           setMessage("Mantén el área dentro del perímetro de la finca.");
           return;
         }
@@ -491,7 +554,9 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
           .sort((a, b) => a - b)[0] ?? Infinity;
         const insideArea = mode === "vertex" && farm && vertices
           ? farmContainsPoint({ ...farm, boundary: vertices }, [event.lngLat.wrap().lng, event.lngLat.lat])
-          : false;
+          : mode === "resource-draw" && vertices
+            ? coordinateInsidePolygon([event.lngLat.wrap().lng, event.lngLat.lat], vertices)
+            : false;
         setCursor(nearest <= 18 || insideArea ? "grab" : "");
         return;
       }
@@ -807,6 +872,25 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   }, [map, mode, draft, houseJoystickOpen]);
 
   useEffect(() => {
+    if (!map || mode !== "resource-draw" || !draft || !houseJoystickOpen) return;
+    const native = map as unknown as MapLibre;
+    const update = () => {
+      const center = draft.reduce(([lng, lat], [x, y]) => [lng + x / draft.length, lat + y / draft.length], [0, 0] as Coordinate);
+      const projected = native.project(center);
+      setHouseJoystick((current) => current && (current.x !== projected.x || current.y !== projected.y) ? projected : current);
+    };
+    native.on("move", update);
+    native.on("rotate", update);
+    native.on("resize", update);
+    update();
+    return () => {
+      native.off("move", update);
+      native.off("rotate", update);
+      native.off("resize", update);
+    };
+  }, [map, mode, draft, houseJoystickOpen]);
+
+  useEffect(() => {
     const points = mode === "farm-vertex" ? farmDraft : mode === "vertex" ? draft : undefined;
     if (!map || !points || farmVertexAction === null) return;
     const native = map as unknown as MapLibre;
@@ -842,10 +926,8 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
           setFarmVertexPosition({ x: screenPoint.x, y: screenPoint.y });
           return;
         }
-        setDraft((current) => [...(current ?? []), point]);
         setFarmVertexAction(null);
         setFarmVertexPosition(null);
-        setMessage(`Punto ${((draft?.length ?? 0) + 1)} añadido. Arrastra los vértices para ajustar el área.`);
         return;
       }
       if (mode === "select-farm-lot" || mode === "select-farm-upgrades" || mode === "select-farm-animals") {
@@ -1737,19 +1819,23 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
 
   function startResourceDefinition(kind: LandResource["kind"]) {
     setResourceKind(kind);
-    setDraft([]);
+    const native = map as unknown as MapLibre | null;
+    const center = native?.getCenter();
+    const centerCoordinate: Coordinate = center ? [center.lng, center.lat] : [0, 0];
+    const points = resourceRectangle(centerCoordinate, centerCoordinate[1]);
+    setDraft(points);
     setSelected(undefined);
     setSelectedAnimal(null);
     setFarmVertexAction(null);
     setFarmVertexPosition(null);
-    setHouseJoystick(null);
+    setHouseJoystick(native ? native.project(centerCoordinate) : null);
     setMapAction(null);
     setFocusedAsset(null);
     onFocusLimitChange(null);
     setTool(null);
     setMode("resource-draw");
     onCloseMenu();
-    setMessage(kind === "forest" ? "Marca en el mapa los vértices del área forestal." : "Marca en el mapa los vértices de la cuenca hídrica.");
+    setMessage(kind === "forest" ? "Ajusta los ocho vértices del área forestal; arrastra el centro para moverla." : "Ajusta los ocho vértices de la cuenca hídrica; arrastra el centro para moverla.");
   }
 
   function addResourceVertex() {
@@ -2071,7 +2157,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     </section>}
     {mode === "resource-draw" && draft && resourceKind && <section className={styles.mapEditOverlay} aria-label={resourceKind === "forest" ? "Delimitar área forestal" : "Delimitar cuenca hídrica"}>
       <div className={`${styles.farmEditToolbar} ${styles.resourceEditToolbar}`}>
-        <span>{resourceKind === "forest" ? "ÁREA FORESTAL" : "CUENCA HÍDRICA"} · {draft.length} vértice(s). Toca para añadir puntos; arrástralos para ajustar el perímetro.</span>
+        <span>{resourceKind === "forest" ? "ÁREA FORESTAL" : "CUENCA HÍDRICA"} · {draft.length} vértices. Arrastra los vértices o el centro para mover el perímetro.</span>
         <div className={styles.editToolbarActions}>
           <button className={styles.editSaveButton} type="button" disabled={draft.length < 3} onClick={saveResourceArea}>Guardar área</button>
           <div className={styles.editCancelGroup}>
@@ -2083,6 +2169,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         <button type="button" onClick={addResourceVertex}>Añadir vértice</button>
         <button type="button" onClick={deleteResourceVertex}>Eliminar vértice</button>
       </div>}
+      {houseJoystick && <div className={styles.houseJoystick} style={{ left: houseJoystick.x, top: houseJoystick.y }} aria-hidden="true"><FourWayMoveIcon /></div>}
     </section>}
     {selectingMapTarget && <span ref={selectionMarkerRef} className={styles.selectionMarker}
       aria-hidden="true">
@@ -2152,7 +2239,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       </button>)}
     </nav>
 
-    {tool && <section ref={submenu} className={[viewerStyles.quickMenu, viewerStyles.quickMenuSatellites, viewerStyles.quickMenuLand, styles.submenu].join(" ")} aria-label={tools.find((item) => item.id === tool)?.name}>
+    {tool && <section ref={submenu} className={[viewerStyles.quickMenu, viewerStyles.quickMenuSatellites, viewerStyles.quickMenuLand, styles.submenu, tool === "lot" ? styles.lotSubmenu : ""].filter(Boolean).join(" ")} aria-label={tools.find((item) => item.id === tool)?.name}>
       {submenuPage !== "root" && <div className={styles.submenuHeader}>
         <button className={styles.submenuBack} type="button" aria-label="Volver al menú anterior" onClick={() => { setSubmenuPage("root"); setFarmDraft(undefined); setConfirmFarmDelete(false); setMode(null); }}>
           <span aria-hidden="true">‹</span>

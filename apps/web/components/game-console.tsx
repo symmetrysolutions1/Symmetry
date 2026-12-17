@@ -1363,6 +1363,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   const [notice, setNotice] = useState("");
   const [mapReady, setMapReady] = useState(false);
   const [altitudeMap, setAltitudeMap] = useState<MapLibreMap | null>(null);
+  const [landCameraAltitude, setLandCameraAltitude] = useState<number | null>(null);
   const [farmToolMessage, setFarmToolMessage] = useState("");
   const [landReturnUrl, setLandReturnUrl] = useState<string | null>(null);
   const farmCenter = selectedDepartment?.coordinates ?? selectedCountry?.coordinates ?? defaultFarmCenter;
@@ -1617,6 +1618,28 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   }, [screen, mapReady, placeLabelsVisible]);
 
   useEffect(() => {
+    if (screen !== "farm" || !mapReady || !altitudeMap) {
+      setLandCameraAltitude(null);
+      return;
+    }
+    const native = altitudeMap as unknown as { on: (event: string, listener: () => void) => void; off: (event: string, listener: () => void) => void };
+    let frame = 0;
+    const update = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const next = landCameraHeight(altitudeMap);
+        setLandCameraAltitude((current) => next === undefined ? null : current !== null && Math.abs(current - next) < 1 ? current : next);
+      });
+    };
+    for (const event of ["move", "zoom", "pitch", "rotate", "resize"]) native.on(event, update);
+    update();
+    return () => {
+      for (const event of ["move", "zoom", "pitch", "rotate", "resize"]) native.off(event, update);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [screen, mapReady, altitudeMap]);
+
+  useEffect(() => {
     if (screen === "farm" && mapReady && gpsCoordinates) {
       mapRef.current?.flyTo({ center: gpsCoordinates, zoom: 12.5, pitch: 42, duration: 1250 });
     }
@@ -1824,12 +1847,12 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
               onZoomOut={() => mapRef.current?.zoomOut({ duration: 400 })}
               onZoomIn={() => mapRef.current?.zoomIn({ duration: 220 })}
             />
-            <nav className={`${styles.mapNavigation} ${styles.farmNavigation}`} aria-label="Navegación de Explore Inside">
+            {(landCameraAltitude === null || landCameraAltitude > 500) && <nav className={`${styles.mapNavigation} ${styles.farmNavigation}`} aria-label="Navegación de Explore Inside">
               <div className={styles.mapNavigationLeft}>
                 <button type="button" onClick={() => { rememberLandView(); window.location.assign("/explore"); }} aria-label="Volver al visor global">↙ <span>VOLVER AL GLOBO</span></button>
                 <button className={styles.mapNavigationColombia} type="button" onClick={() => window.location.assign("/explore?country=Colombia")} aria-label="Volver al visor Colombia">↙ <span>VOLVER A COLOMBIA</span></button>
               </div>
-            </nav>
+            </nav>}
             <div className={`${styles.mapNotice} ${styles.mapNoticeInside}`} role="status">
               <span className={styles.mapNoticeContext}>VISOR LAND</span>
               <span className={styles.mapNoticePrompt}>{notice || farmToolMessage || "CONSTRUYE DEFINE TU FINCA"}{(notice || farmToolMessage) && <button onClick={() => { setNotice(""); setFarmToolMessage(""); }} type="button" aria-label="Cerrar aviso">×</button>}</span>
