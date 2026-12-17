@@ -714,7 +714,9 @@
   -webkit-backdrop-filter: none !important;
   color: #8deaff;
   font: 700 8px/1.1 var(--telemetry);
-  letter-spacing: .16em;
+  letter-spacing: .04em;
+  overflow-wrap: anywhere;
+  text-align: center;
   text-transform: uppercase;
   text-shadow: none;
 }

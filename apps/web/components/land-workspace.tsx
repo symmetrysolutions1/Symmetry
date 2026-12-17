@@ -417,11 +417,21 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       }
       menu.style.setProperty("--focus-menu-scale", String(scale));
       const safeTop = 75, safeBottom = 45;
+      const overlapsAsset = (left: number, top: number, boxWidth: number, boxHeight: number) =>
+        left < bounds.right + 8 && left + boxWidth > bounds.left - 8
+        && top < bounds.bottom + 8 && top + boxHeight > bounds.top - 8;
+      const preferredLeft = canvas.clientWidth * .275;
+      const preferredTop = canvas.clientHeight * .177;
       const rightFits = bounds.right + 8 + scaledWidth <= canvas.clientWidth - 8;
       const leftFits = bounds.left - 8 - scaledWidth >= 8;
       let left: number;
       let top: number;
-      if (rightFits) {
+      if (preferredLeft + scaledWidth <= canvas.clientWidth - 8
+        && preferredTop >= safeTop && preferredTop + scaledHeight <= canvas.clientHeight - safeBottom
+        && !overlapsAsset(preferredLeft, preferredTop, scaledWidth, scaledHeight)) {
+        left = preferredLeft;
+        top = preferredTop;
+      } else if (rightFits) {
         left = bounds.right + 8;
         top = Math.max(safeTop, Math.min(bounds.top + 2, canvas.clientHeight - scaledHeight - safeBottom));
       } else if (leftFits) {
@@ -435,10 +445,10 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         if (below + scaledHeight <= canvas.clientHeight - safeBottom) top = below;
         else if (above >= safeTop) top = above;
         else {
-          // Keep the entire focused asset visible when it fills the viewport.
-          // The larger focus framing above normally leaves a side for the menu.
-          left = Math.max(8, Math.min(bounds.right + 8, canvas.clientWidth - scaledWidth - 8));
-          top = Math.max(safeTop, Math.min(bounds.top, canvas.clientHeight - scaledHeight - safeBottom));
+          // The focus camera is framed wide enough to leave either a side or a
+          // vertical slot; keep the menu in the free slot instead of covering the asset.
+          left = Math.max(8, Math.min(bounds.left, canvas.clientWidth - scaledWidth - 8));
+          top = Math.max(safeTop, Math.min(bounds.bottom + 8, canvas.clientHeight - scaledHeight - safeBottom));
         }
       }
       menu.style.left = left + (width - scaledWidth) / 2 + "px";

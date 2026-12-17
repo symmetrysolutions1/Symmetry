@@ -422,11 +422,11 @@
 .vertexActionBubble { grid-template-columns: minmax(110px, max-content); gap: 5px; }
 .vertexActionBubble button { min-height: 27px; border: 1px solid #79dfff; border-radius: 6px; background: var(--menu-bubble-surface); color: #79dfff; font: 700 10px var(--telemetry, monospace); cursor: pointer; }
 .vertexActionBubble button:last-child { border-color: #ff8790; color: #ff8790; }
-.houseJoystick { z-index: 2; width: 40px; height: 40px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; box-shadow: 0 2px 5px #0008; color: #101214; pointer-events: none; }
+.houseJoystick { z-index: 2; width: 32px; height: 32px; place-items: center; transform: translate(-50%, -50%); padding: 0; border: 0; border-radius: 50%; background: transparent; box-shadow: 0 2px 5px #0008; color: #e8e6dd; pointer-events: none; }
 .houseJoystick svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.houseJoystick circle:first-child { fill: #f7f7f5; stroke: #101214; stroke-width: 4; }
-.houseJoystick circle:nth-child(2) { fill: none; stroke: #c5c9ca; stroke-width: 3; }
-.houseJoystick path { fill: none; stroke: #101214; stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
+.houseJoystick circle:first-child { fill: var(--menu-bubble-surface); fill-opacity: .78; stroke: var(--menu-bubble-border); stroke-width: 3; }
+.houseJoystick circle:nth-child(2) { fill: none; stroke: currentColor; stroke-opacity: .4; stroke-width: 2.5; }
+.houseJoystick path { fill: none; stroke: currentColor; stroke-opacity: .88; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
 .construction {
   position: absolute;
   z-index: 97;

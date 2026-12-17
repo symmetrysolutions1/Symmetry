@@ -80,6 +80,19 @@ function landCameraHeight(map: MapLibreMap) {
   return exploreCameraHeight(map, LAND_MINIMUM_HEIGHT_METERS);
 }
 
+function fitNoticePrompt(element: HTMLSpanElement | null, reset = true) {
+  const text = element?.firstChild;
+  if (!element || !text || text.nodeType !== Node.TEXT_NODE) return;
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  const initialSize = reset ? 8 : Number.parseFloat(element.style.fontSize) || 8;
+  for (let size = initialSize; size >= 4.5; size -= .25) {
+    element.style.fontSize = `${size}px`;
+    const lineTops = new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top)));
+    if (lineTops.size <= 4) break;
+  }
+}
+
 function setDepartmentHighlight(map: EarthMap, name?: string) {
   const filter = name
     ? ["any", ["==", "dpto_nombre", name], ["==", "DPTO_CNMBR", name]]
@@ -1366,6 +1379,8 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   const [landCameraAltitude, setLandCameraAltitude] = useState<number | null>(null);
   const [farmToolMessage, setFarmToolMessage] = useState("");
   const [landReturnUrl, setLandReturnUrl] = useState<string | null>(null);
+  const globalNoticePromptRef = useRef<HTMLSpanElement>(null);
+  const landNoticePromptRef = useRef<HTMLSpanElement>(null);
   const farmCenter = selectedDepartment?.coordinates ?? selectedCountry?.coordinates ?? defaultFarmCenter;
   const [landMenuAnchor, setLandMenuAnchor] = useState<HTMLDivElement | null>(null);
   const mapElement = useRef<HTMLDivElement>(null);
@@ -1640,6 +1655,20 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   }, [screen, mapReady, altitudeMap]);
 
   useEffect(() => {
+    const prompts = [globalNoticePromptRef.current, landNoticePromptRef.current].filter((item): item is HTMLSpanElement => Boolean(item));
+    const fit = (reset = false) => prompts.forEach((item) => fitNoticePrompt(item, reset));
+    const observer = new ResizeObserver(() => fit(false));
+    prompts.forEach((item) => observer.observe(item));
+    const fitOnResize = () => fit(true);
+    window.addEventListener("resize", fitOnResize);
+    fit(true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", fitOnResize);
+    };
+  }, [notice, farmToolMessage, screen, selectedCountry, selectedDepartment]);
+
+  useEffect(() => {
     if (screen === "farm" && mapReady && gpsCoordinates) {
       mapRef.current?.flyTo({ center: gpsCoordinates, zoom: 12.5, pitch: 42, duration: 1250 });
     }
@@ -1820,7 +1849,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
           <ViewerAltitudeReadout map={altitudeMap} measureHeight={exploreCameraHeight} tone="sky" />
           {(screen !== "satellite" || notice) && <div className={`${styles.mapNotice} ${styles.mapNoticeGlobal}`} role="status">
             <span className={styles.mapNoticeContext}>{selectedCountry ? `VISOR ${selectedCountry.name}` : "VISOR GLOBAL"}</span>
-            <span className={styles.mapNoticePrompt}>{notice || (selectedDepartment ? "ENTRA AL DEPARTAMENTO" : selectedCountry?.name.toLowerCase() === "colombia" && isFullMap ? "SELECCIONA UN DEPARTAMENTO" : selectedCountry ? "SELECCIONA UNA REGIÓN" : "SELECCIONA UN PAÍS")}{notice && <button onClick={() => setNotice("")} type="button" aria-label="Cerrar aviso">×</button>}</span>
+            <span ref={globalNoticePromptRef} className={styles.mapNoticePrompt}>{notice || (selectedDepartment ? "ENTRA AL DEPARTAMENTO" : selectedCountry?.name.toLowerCase() === "colombia" && isFullMap ? "SELECCIONA UN DEPARTAMENTO" : selectedCountry ? "SELECCIONA UNA REGIÓN" : "SELECCIONA UN PAÍS")}{notice && <button onClick={() => setNotice("")} type="button" aria-label="Cerrar aviso">×</button>}</span>
             <div className={styles.citySearch}>
               <input aria-label="Buscar ciudad" list="explore-city-options" placeholder="BUSCAR CIUDAD" value={cityQuery} onChange={(event) => setCityQuery(event.target.value)} onKeyDown={(event) => {
                 if (event.key !== "Enter") return;
@@ -1847,7 +1876,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
               onZoomOut={() => mapRef.current?.zoomOut({ duration: 400 })}
               onZoomIn={() => mapRef.current?.zoomIn({ duration: 220 })}
             />
-            {(landCameraAltitude === null || landCameraAltitude > 500) && <nav className={`${styles.mapNavigation} ${styles.farmNavigation}`} aria-label="Navegación de Explore Inside">
+            {(landCameraAltitude === null || landCameraAltitude > 1500) && <nav className={`${styles.mapNavigation} ${styles.farmNavigation}`} aria-label="Navegación de Explore Inside">
               <div className={styles.mapNavigationLeft}>
                 <button type="button" onClick={() => { rememberLandView(); window.location.assign("/explore"); }} aria-label="Volver al visor global">↙ <span>VOLVER AL GLOBO</span></button>
                 <button className={styles.mapNavigationColombia} type="button" onClick={() => window.location.assign("/explore?country=Colombia")} aria-label="Volver al visor Colombia">↙ <span>VOLVER A COLOMBIA</span></button>
@@ -1855,7 +1884,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
             </nav>}
             <div className={`${styles.mapNotice} ${styles.mapNoticeInside}`} role="status">
               <span className={styles.mapNoticeContext}>VISOR LAND</span>
-              <span className={styles.mapNoticePrompt}>{notice || farmToolMessage || "CONSTRUYE DEFINE TU FINCA"}{(notice || farmToolMessage) && <button onClick={() => { setNotice(""); setFarmToolMessage(""); }} type="button" aria-label="Cerrar aviso">×</button>}</span>
+              <span ref={landNoticePromptRef} className={styles.mapNoticePrompt}>{notice || farmToolMessage || "CONSTRUYE DEFINE TU FINCA"}{(notice || farmToolMessage) && <button onClick={() => { setNotice(""); setFarmToolMessage(""); }} type="button" aria-label="Cerrar aviso">×</button>}</span>
             </div>
             <div className={styles.mapAttribution}><a href="https://mapterhorn.com/attribution/" target="_blank" rel="noreferrer">RELIEVE © COPERNICUS DEM / MAPTERHORN</a> · IMAGEN © ESRI · NATURAL EARTH · <a href="https://geoportal.dane.gov.co/mparcgis/rest/services/Divipola/Serv_DIVIPOLA_MGN_2025/MapServer" target="_blank" rel="noreferrer">DANE · MGN 2025</a></div>
           </div>
