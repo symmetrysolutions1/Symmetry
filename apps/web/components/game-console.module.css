@@ -664,7 +664,7 @@
   width: clamp(168px, 20vw, 238px);
   margin: 0;
   padding: 0;
-  grid-template: 14px minmax(26px, auto) / minmax(0, 1fr);
+  grid-template: 14px minmax(26px, auto) auto / minmax(0, 1fr);
   place-items: stretch;
   gap: 0;
   transform: none;
@@ -681,6 +681,10 @@
 :is(.mapNoticeGlobal, .mapNoticeInside) .mapNoticePrompt { padding-block: 3px; border-top: 0; background: #0c1e27 !important; }
 :is(.mapNoticeGlobal, .mapNoticeInside) .mapNoticePrompt::before { content: none; }
 :is(.mapNoticeGlobal, .mapNoticeInside) .mapNoticePrompt button { right: 5px; font-size: 12px; pointer-events: auto; }
+.citySearch { display: flex; min-width: 0; min-height: 26px; overflow: hidden; border: 1px solid #6cc9dd; border-top: 0; border-radius: 0 0 10px 10px; background: #0c1e27; pointer-events: auto; }
+.citySearch input { flex: 1 1 auto; min-width: 0; padding: 4px 8px; border: 0; outline: 0; background: transparent; color: #e8faff; font: 700 9px/1.2 var(--telemetry, monospace); letter-spacing: .04em; }
+.citySearch input::placeholder { color: #8deaff; opacity: .9; }
+.citySearch button { flex: 0 0 28px; border: 0; border-left: 1px solid #6cc9dd; background: #102832; color: #8deaff; font-size: 16px; cursor: pointer; }
 @media (max-width: 620px) {
   .spaceScreen .mapNoticeGlobal,
   .farmScreen .mapNoticeInside { top: calc(env(safe-area-inset-top, 0px) + 70px); }

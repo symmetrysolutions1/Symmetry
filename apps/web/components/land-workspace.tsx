@@ -35,7 +35,8 @@ const tools = [
 const panels = ["Billetera", "Fincas y lotes", "Agenda de notas", "Exportar mercados", "Costos operativos", "Almacenamiento"] as const;
 type SubmenuPage = "root" | "farm-edit" | "farm-upgrades" | "farm-animals" | "lot-add" | "plant-start" | "plant-harvest" | "plant-fertilize";
 type MapAction = "upgrades" | "animals" | "plant" | "harvest" | "fertilizer";
-type FocusedAsset = { kind: "house" | "animal" | "plot"; id: string; farmId: string; title: string; center: Coordinate; points: Coordinate[] };
+type FocusedAsset = { kind: "farm" | "house" | "animal" | "plot"; id: string; farmId: string; title: string; center: Coordinate; points: Coordinate[] };
+type AnimalBuildOption = Omit<LivestockBuild, "width" | "depth"> & { width: number; depth: number };
 type Panel = (typeof panels)[number];
 const panelModels: Record<(typeof panels)[number], string> = {
   Billetera: "billetera",
@@ -153,7 +154,7 @@ function LandAction({ model, iconBadge, whiteLabel, children, className, ...prop
 }) {
   return <button type="button" className={[className, whiteLabel && styles.whiteAction].filter(Boolean).join(" ")} {...props}>
     <span className={styles.actionBubble} aria-hidden="true">
-      <span className={styles.actionBubbleImage}><Image src={"/land/models/" + model + (model === "carne-res" ? ".svg" : ".png")} alt="" width={400} height={250} unoptimized /></span>
+      <span className={styles.actionBubbleImage}><Image src={"/land/models/" + model + (model === "carne-res" || model === "almacenamiento" ? ".svg" : ".png")} alt="" width={400} height={250} unoptimized /></span>
       {iconBadge && <span className={[styles.actionOrb, styles[`actionOrb_${iconBadge}`]].join(" ")}>
         {iconBadge === "plus" && <svg viewBox="0 0 12 12"><path d="M6 2v8M2 6h8" /></svg>}
         {iconBadge === "pencil" && <svg viewBox="0 0 12 12"><path d="m2 8.8-.4 1.6 1.7-.4 6.1-6.1-1.3-1.3zM7.5 3.2l1.3 1.3" /></svg>}
@@ -237,12 +238,14 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   const [farmDepth, setFarmDepth] = useState(100);
   const [editingFarmSize, setEditingFarmSize] = useState(false);
   const [farmSizeDraft, setFarmSizeDraft] = useState({ width: "100", depth: "100" });
-  const lotWidth = 20;
-  const lotDepth = 20;
+  const [lotWidth, setLotWidth] = useState(20);
+  const [lotDepth, setLotDepth] = useState(20);
+  const [editingAssetSize, setEditingAssetSize] = useState(false);
+  const [assetSizeDraft, setAssetSizeDraft] = useState({ width: "20", depth: "20" });
   const [confirmFarmDelete, setConfirmFarmDelete] = useState(false);
   const [pendingFarmRemoval, setPendingFarmRemoval] = useState(false);
   const [pendingLotRemoval, setPendingLotRemoval] = useState(false);
-  const [animalBuild, setAnimalBuild] = useState<LivestockBuild | null>(null);
+  const [animalBuild, setAnimalBuild] = useState<AnimalBuildOption | null>(null);
   const [vertex, setVertex] = useState(0);
   const [draft, setDraft] = useState<Coordinate[]>();
   const [farmDraft, setFarmDraft] = useState<Coordinate[]>();
@@ -268,6 +271,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   const farmDragReset = useRef<number | null>(null);
   const hasFarms = land.farms.length > 0;
   const farm = land.farms.find((item) => item.id === farmId);
+  const activeFarm = farm ?? land.farms[0];
   const proposedFarm = farm && farmDraft ? { ...farm, boundary: farmDraft } : undefined;
   const farmEditCutsLots = mode === "farm-vertex" && proposedFarm
     ? land.plots.some((plot) => plot.farmId === proposedFarm.id && !farmContainsFootprint(proposedFarm, plot.points))
@@ -362,8 +366,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         left: Math.min(result.left, item.x), right: Math.max(result.right, item.x),
         top: Math.min(result.top, item.y), bottom: Math.max(result.bottom, item.y),
       }), { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity });
-      const right = bounds.right + scaledWidth + 8 <= canvas.clientWidth - 8;
-      const wantedLeft = right ? bounds.right + 8 : bounds.left - scaledWidth - 8;
+      const wantedLeft = bounds.right + 8;
       const left = Math.max(8, Math.min(wantedLeft, canvas.clientWidth - scaledWidth - 8));
       const alignedTop = bounds.top + 2 <= canvas.clientHeight - scaledHeight - 45 ? bounds.top + 2 : bounds.bottom - scaledHeight - 2;
       const top = Math.max(75, Math.min(alignedTop, canvas.clientHeight - scaledHeight - 45));
@@ -503,6 +506,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
           const plots = (saved.plots ?? []).filter((plot) => farmIds.has(plot.farmId) && Array.isArray(plot.points) && plot.points.length >= 3 && plot.points.every(isCoordinate))
             .map((plot) => plot.harvested ? { ...plot, prepared: true, crop: undefined, harvested: false, planting: undefined, fertilizer: undefined } : { ...plot, prepared: true });
           setLand({ ...emptyLand, ...saved, farms, plots });
+          setFarmId((current) => current || farms[0]?.id || "");
         }
       } catch {
         setWriteError(true);
@@ -902,6 +906,13 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
             center, points: savedPlot.points });
           return;
         }
+        const parcel = land.farms.find((item) => farmContainsPoint(item, point));
+        if (parcel) {
+          openMapFocus({ kind: "farm", id: parcel.id, farmId: parcel.id,
+            title: parcel.name.toLocaleUpperCase("es-CO"), center: parcel.center, points: farmBoundary(parcel) });
+          setFarmId(parcel.id);
+          return;
+        }
         if (focusedAsset) { setFocusedAsset(null); focusReturn.current = null; onFocusLimitChange(null); }
       }
       const picked = findPlot(land, point);
@@ -1127,6 +1138,14 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     setHarvestIds([]);
   }
 
+  function focusFarmFromSelector(id: string) {
+    const target = land.farms.find((item) => item.id === id);
+    if (!target) return;
+    setFarmId(id);
+    openMapFocus({ kind: "farm", id, farmId: id, title: target.name.toLocaleUpperCase("es-CO"),
+      center: target.center, points: farmBoundary(target) });
+  }
+
   function saveGeometry(points: Coordinate[]) {
     if (!farm) return;
     if (selectedAnimal) {
@@ -1205,6 +1224,18 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     }
   }
 
+  function applyAssetDimensions() {
+    const width = Number(assetSizeDraft.width), depth = Number(assetSizeDraft.depth);
+    if (!Number.isInteger(width) || !Number.isInteger(depth) || width < 5 || depth < 5 || width > 2000 || depth > 2000) {
+      setPlacementStatus("Usa medidas enteras entre 5 y 2.000 m.");
+      return;
+    }
+    if (mode === "add-lot") { setLotWidth(width); setLotDepth(depth); }
+    if (mode === "build-animal") setAnimalBuild((current) => current ? { ...current, width, depth } : current);
+    setEditingAssetSize(false);
+    setPlacementStatus("");
+  }
+
   function confirmLotPlacement() {
     if (!map || mode !== "add-lot" || !farm) return;
     const native = map as unknown as MapLibre;
@@ -1225,6 +1256,13 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     const location = placementCenter(native);
     const error = farmStructureError(farm, location, land.plots, animalBuild);
     if (error) { setPlacementBlocked(true); setPlacementStatus(error); return; }
+    const [east, north] = toFarmMeters(farm, location);
+    const animalPoints = [
+      fromFarmMeters(farm, east - animalBuild.width / 2, north - animalBuild.depth / 2),
+      fromFarmMeters(farm, east + animalBuild.width / 2, north - animalBuild.depth / 2),
+      fromFarmMeters(farm, east + animalBuild.width / 2, north + animalBuild.depth / 2),
+      fromFarmMeters(farm, east - animalBuild.width / 2, north + animalBuild.depth / 2),
+    ];
     const expense = { id: crypto.randomUUID(), farmId: farm.id, concept: animalBuild.structure, amount: -animalBuild.cost };
     setLand((current) => {
       const target = current.farms.find((item) => item.id === farm.id);
@@ -1235,7 +1273,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         farms: current.farms.map((item) => item.id !== target.id ? item : {
           ...item,
           structures: [...(item.structures ?? []), { kind: animalBuild.id, location,
-            points: animalStructureFootprint(target, { kind: animalBuild.id, location }) }],
+            points: animalPoints }],
           improvements: bought ? item.improvements : [...item.improvements, animalBuild.id],
         }),
         movements: bought ? current.movements : [...current.movements, expense],
@@ -1527,17 +1565,19 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   }
 
   function startAnimalBuild(option: LivestockBuild) {
-    if (!map || !farm) return;
-    setAnimalBuild(option);
+    const target = farm ?? land.farms[0];
+    if (!map || !target) { setMessage("Añade una finca antes de ubicar animales."); return; }
+    setFarmId(target.id);
+    setAnimalBuild({ ...option, width: option.width, depth: option.depth });
     setMode("build-animal");
     setPlacementBlocked(false);
     setPlacementStatus("");
     setTool(null);
     setMapAction(null);
     onCloseMenu();
-    setMessage("Elige un espacio libre dentro de " + farm.name + ".");
+    setMessage("Elige un espacio libre dentro de " + target.name + ".");
     closePanel();
-    const start = initialBuildPoint(farm, land, option, option);
+    const start = initialBuildPoint(target, land, option, option);
     map.flyTo({ center: start, zoom: 17.8, pitch: 25, duration: 650 });
   }
 
@@ -1545,11 +1585,13 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     if (!map) return;
     const target = farm ?? land.farms[0];
     setTool(null);
+    setMapAction(null);
     setMode("add-lot");
     setSelected(undefined);
     setDraft(undefined);
     setPlacementBlocked(false);
     setPlacementStatus("");
+    onCloseMenu();
     if (target) {
       setFarmId(target.id);
       const native = map as unknown as MapLibre;
@@ -1567,11 +1609,8 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
 
   function openLotAddPage() {
     if (!land.farms.length) { setMessage("Añade una finca antes de crear lotes."); return; }
-    setMapAction(null);
-    setMode("select-farm-lot");
-    setTool(null);
-    onCloseMenu();
-    setMessage("Toca en el mapa la finca donde quieres añadir un lote.");
+    setSubmenuPage("root");
+    startNewPlot();
   }
 
   function startPlotVertexEdit() {
@@ -1631,13 +1670,14 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     onFocusLimitChange(null);
   }
 
-  function runFocusAction(action: "edit-farm" | "move-house" | "wallet" | "edit-area" | "plant" | "fertilize" | "harvest" | "status" | "feed" | "sell") {
+  function runFocusAction(action: "edit-farm" | "move-house" | "wallet" | "storage" | "edit-area" | "plant" | "fertilize" | "harvest" | "status" | "feed" | "sell") {
     if (!focusedAsset) return;
     const owner = land.farms.find((item) => item.id === focusedAsset.farmId);
     if (!owner) return;
     if (action === "edit-farm") { leaveFocusForAction(); startFarmVertexEdit(); return; }
     if (action === "move-house") { leaveFocusForAction(); startMoveHouse(); return; }
     if (action === "wallet") { leaveFocusForAction(); openPanel("Billetera"); return; }
+    if (action === "storage") { leaveFocusForAction(); openPanel("Almacenamiento"); return; }
     const plot = focusedAsset.kind === "plot" ? land.plots.find((item) => item.id === focusedAsset.id) : undefined;
     const structure = focusedAsset.kind === "animal"
       ? owner.structures?.find((item) => item.kind === focusedAsset.id) : undefined;
@@ -1705,7 +1745,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     if (!focusedAsset || !pendingFocusDelete) return;
     const target = focusedAsset;
     closeMapFocus();
-    if (target.kind === "house") {
+    if (target.kind === "house" || target.kind === "farm") {
       setLand((current) => ({ ...current,
         farms: current.farms.filter((item) => item.id !== target.farmId),
         plots: current.plots.filter((item) => item.farmId !== target.farmId),
@@ -1731,13 +1771,19 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   const focusedAnimal = focusedAsset?.kind === "animal"
     ? land.farms.find((item) => item.id === focusedAsset.farmId)?.structures?.find((item) => item.kind === focusedAsset.id)
     : undefined;
-  const focusedMenuTitle = focusedAsset?.kind === "house"
+  const focusedMenuTitle = focusedAsset?.kind === "house" || focusedAsset?.kind === "farm"
     ? land.farms.find((item) => item.id === focusedAsset.farmId)?.name ?? "Finca"
     : focusedAsset?.kind === "animal"
       ? focusedAnimal?.kind === "cattle" ? "Granja de reses" : focusedAnimal?.kind === "pigs" ? "Granja de cerdos" : "Granja de pollos"
       : focusedPlot?.crop && !focusedPlot.harvested ? `Siembra de ${focusedPlot.crop}` : "Lote para siembra";
 
   return <>
+    {land.farms.length > 0 && <label className={styles.farmQuickSelect}>
+      <span>FINCAS</span>
+      <select aria-label="Seleccionar finca en el visor Land" value={farmId || land.farms[0].id} onChange={(event) => focusFarmFromSelector(event.target.value)}>
+        {land.farms.map((item, index) => <option key={item.id} value={item.id}>{`FINCA ${String(index + 1).padStart(2, "0")}`}</option>)}
+      </select>
+    </label>}
     {focusedAsset && <section className={styles.mapFocusBar} aria-label="Elemento en primer plano en el mapa">
       <strong>{focusedAsset.title}</strong>
       <button type="button" onClick={closeMapFocus}>Volver a la vista</button>
@@ -1745,16 +1791,17 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     {focusedAsset && <aside ref={focusActionsRef} className={styles.mapFocusActions} aria-label={`Acciones de ${focusedAsset.title}`}>
       <strong>{focusedMenuTitle}</strong>
       {pendingFocusDelete ? <>
-        <p>¿Eliminar {focusedAsset.kind === "house" ? "esta finca y todo su contenido" : focusedAsset.kind === "animal" ? "esta granja de animales" : "este lote"}?</p>
+        <p>¿Eliminar {focusedAsset.kind === "house" || focusedAsset.kind === "farm" ? "esta finca y todo su contenido" : focusedAsset.kind === "animal" ? "esta granja de animales" : "este lote"}?</p>
         <div className={styles.mapFocusConfirmRow}>
           <button type="button" onClick={() => setPendingFocusDelete(false)}>Conservar</button>
           <button className={styles.mapFocusDanger} type="button" onClick={confirmFocusedDeletion}>Sí, eliminar</button>
         </div>
       </> : <>
-        {focusedAsset.kind === "house" && <>
+        {(focusedAsset.kind === "house" || focusedAsset.kind === "farm") && <>
           <LandAction model="ajustar-vertices" iconBadge="pencil" onClick={() => runFocusAction("edit-farm")}>Modificar finca</LandAction>
           <LandAction model="casa-finca" onClick={() => runFocusAction("move-house")}>Mover casa</LandAction>
-          <LandAction model="billetera" onClick={() => runFocusAction("wallet")}>Ver billetera</LandAction>
+          {focusedAsset.kind === "house" && <LandAction model="almacenamiento" onClick={() => runFocusAction("storage")}>Almacenamiento</LandAction>}
+          <LandAction model="billetera" onClick={() => runFocusAction("wallet")}>Billetera</LandAction>
         </>}
         {focusedAsset.kind === "plot" && focusedPlot && <>
           <LandAction model="ajustar-vertices" iconBadge="pencil" onClick={() => runFocusAction("edit-area")}>Modificar área</LandAction>
@@ -1774,19 +1821,22 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
           </LandAction>
         </>}
         <button className={styles.mapFocusDeleteStrip} type="button" onClick={() => setPendingFocusDelete(true)}>
-          Eliminar {focusedAsset.kind === "house" ? "finca" : focusedAsset.kind === "animal" ? "granja" : "lote"}
+          Eliminar {focusedAsset.kind === "house" || focusedAsset.kind === "farm" ? "finca" : focusedAsset.kind === "animal" ? "granja" : "lote"}
         </button>
       </>}
       {message && <p role="status">{message}</p>}
     </aside>}
     {(mode === "insert" || mode === "add-lot" || mode === "build-animal") && <section className={styles.placement}
       aria-label={mode === "insert" ? "Ubicar finca en el mapa" : mode === "add-lot" ? "Ubicar lote en el mapa" : "Ubicar construcción en el mapa"}>
-      <span className={styles.placementPin} aria-hidden="true">📍</span>
+      <span className={styles.placementPin} data-eligible={!placementBlocked} aria-hidden="true">
+        <span className={styles.placementPinBase} />
+        <svg viewBox="0 0 32 44" focusable="false"><path d="M16 1C7.7 1 1 7.7 1 16c0 11 15 27 15 27s15-16 15-27C31 7.7 24.3 1 16 1Z"/><circle cx="16" cy="16" r="7.2"/></svg>
+      </span>
       <div className={styles.placementActions}>
         {mode === "insert" && <button className={styles.definePlacement} type="button" disabled={placementBlocked} onClick={confirmFarmPlacement}>Definir finca</button>}
         {mode === "add-lot" && <button className={styles.definePlacement} type="button" disabled={placementBlocked} onClick={confirmLotPlacement}>Añadir lote</button>}
         {mode === "build-animal" && <button className={styles.definePlacement} type="button" disabled={placementBlocked} onClick={confirmAnimalBuild}>Ubicar {animalBuild?.name}</button>}
-        <button type="button" onClick={() => { setMode(null); setAnimalBuild(null); setEditingFarmSize(false); }}>Cancelar</button>
+        <button type="button" onClick={() => { setMode(null); setAnimalBuild(null); setEditingFarmSize(false); setEditingAssetSize(false); }}>Cancelar</button>
         {mode === "insert" && <div className={styles.placementDimensionsRow}>
           <p className={styles.placementDimensions} role="status">{farmWidth} × {farmDepth} m</p>
           <button className={styles.placementEditSize} type="button" aria-label="Editar dimensiones de la finca"
@@ -1797,13 +1847,27 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16.5-.8 4.3 4.3-.8L20 7.5 16.5 4 4 16.5Z"/><path d="m14.8 5.7 3.5 3.5"/></svg>
           </button>
         </div>}
-        {mode === "add-lot" && <p className={styles.placementDimensions} role="status">{lotWidth} × {lotDepth} m</p>}
+        {(mode === "add-lot" || mode === "build-animal") && <div className={styles.placementDimensionsRow}>
+          <p className={styles.placementDimensions} role="status">{mode === "add-lot" ? `${lotWidth} × ${lotDepth}` : `${animalBuild?.width ?? 0} × ${animalBuild?.depth ?? 0}`} m</p>
+          <button className={styles.placementEditSize} type="button" aria-label={`Editar dimensiones del ${mode === "add-lot" ? "lote" : "área de animales"}`}
+            aria-expanded={editingAssetSize} onClick={() => {
+              setAssetSizeDraft(mode === "add-lot" ? { width: String(lotWidth), depth: String(lotDepth) } : { width: String(animalBuild?.width ?? 20), depth: String(animalBuild?.depth ?? 20) });
+              setEditingAssetSize((open) => !open);
+            }}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16.5-.8 4.3 4.3-.8L20 7.5 16.5 4 4 16.5Z"/><path d="m14.8 5.7 3.5 3.5"/></svg>
+          </button>
+        </div>}
         {(mode === "insert" || mode === "add-lot") && (placementBlocked || placementStatus) && <span className={styles.placementValidation} role="status">{placementStatus || "Mueve el mapa a un espacio disponible."}</span>}
-        {mode !== "insert" && mode !== "add-lot" && <p role="status">{placementStatus || placementBlocked ? placementStatus || "Mueve el mapa a un espacio disponible dentro de la finca." : `${animalBuild?.width ?? 0} × ${animalBuild?.depth ?? 0} m`}</p>}
+        {mode === "build-animal" && (placementBlocked || placementStatus) && <span className={styles.placementValidation} role="status">{placementStatus || "Mueve el mapa a un espacio disponible dentro de la finca."}</span>}
         {mode === "insert" && editingFarmSize && <div className={styles.farmSizeEditor}>
           <label>Ancho (m)<input type="number" min="20" max="10000" step="20" value={farmSizeDraft.width} onChange={(event) => setFarmSizeDraft((draft) => ({ ...draft, width: event.target.value }))} /></label>
           <label>Largo (m)<input type="number" min="20" max="10000" step="20" value={farmSizeDraft.depth} onChange={(event) => setFarmSizeDraft((draft) => ({ ...draft, depth: event.target.value }))} /></label>
           <button type="button" onClick={applyFarmDimensions}>Aplicar tamaño</button>
+        </div>}
+        {mode !== "insert" && editingAssetSize && <div className={styles.farmSizeEditor}>
+          <label>Ancho (m)<input type="number" min="5" max="2000" step="1" value={assetSizeDraft.width} onChange={(event) => setAssetSizeDraft((draft) => ({ ...draft, width: event.target.value }))}/></label>
+          <label>Largo (m)<input type="number" min="5" max="2000" step="1" value={assetSizeDraft.depth} onChange={(event) => setAssetSizeDraft((draft) => ({ ...draft, depth: event.target.value }))}/></label>
+          <button type="button" onClick={applyAssetDimensions}>Aplicar tamaño</button>
         </div>}
       </div>
     </section>}
@@ -1957,13 +2021,10 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         })}
       </>}
       {tool === "farm" && submenuPage === "farm-animals" && <>
-        <label className={styles.inlineField}><span>Finca</span><select value={farmId} onChange={(event) => selectFarmForOperations(event.target.value)}>
-          {land.farms.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-        </select></label>
         {livestock.map((item) => {
-          const built = farm?.structures?.some((entry) => entry.kind === item.id);
-          const purchased = farm?.improvements.includes(item.id);
-          return <LandAction key={item.id} model={item.model} disabled={!farm || built} onClick={() => startAnimalBuild(item)}>
+          const built = activeFarm?.structures?.some((entry) => entry.kind === item.id);
+          const purchased = activeFarm?.improvements.includes(item.id);
+          return <LandAction key={item.id} model={item.model} disabled={!activeFarm || built} onClick={() => startAnimalBuild(item)}>
             {item.name} · {built ? "Construido" : purchased ? "Listo para ubicar" : money.format(item.cost)} · {item.width} × {item.depth} m
           </LandAction>;
         })}

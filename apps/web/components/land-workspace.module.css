@@ -10,6 +10,8 @@
 .mapFocusBar { position: absolute; z-index: 99; bottom: 53px; left: 50%; display: grid; gap: 5px; width: min(208px, calc(100% - 166px)); box-sizing: border-box; padding: 8px; transform: translateX(-50%); border: 1px solid #8deaff; border-radius: 10px; background: #111d23ed; box-shadow: 0 7px 20px #000a; color: #dff7fa; text-align: center; pointer-events: auto; }
 .mapFocusBar strong { font: 700 10px/1.25 var(--telemetry, monospace); letter-spacing: .04em; }
 .mapFocusBar button { padding: 5px 6px; border: 1px solid #5a8e9b; border-radius: 6px; background: #1b3038; color: #dff7fa; font: 700 9px/1.2 var(--telemetry, monospace); cursor: pointer; }
+.farmQuickSelect { position: absolute; z-index: 56; top: calc(env(safe-area-inset-top, 0px) + 136px); right: max(8px, env(safe-area-inset-right, 0px)); display: flex; align-items: center; gap: 5px; max-width: min(190px, 48vw); padding: 3px 5px; border: 1px solid #6cc9dd; border-radius: 4px; background: #0c1e27; color: #8deaff; font: 700 8px/1.2 var(--telemetry, monospace); }
+.farmQuickSelect select { min-width: 0; max-width: 132px; padding: 3px 5px; border: 1px solid #41545a; border-radius: 3px; background: #11181c; color: #effcff; font: inherit; }
 .mapFocusActions { position: absolute; z-index: 100; display: grid; gap: 2px; width: 132px; max-height: calc(100dvh - 125px); box-sizing: border-box; padding: 6px; overflow: auto; border: 1px solid #465158; border-radius: 15px; background: #11181cb3; box-shadow: 0 0 0 1px #27343a, 0 8px 22px #000b; color: #eee9dc; pointer-events: auto; backdrop-filter: blur(7px); transform: scale(var(--focus-menu-scale, 1)); transform-origin: center; transition: transform .18s ease-out; }
 .mapFocusActions strong { padding: 2px 2px 4px; border-bottom: 1px solid #39454b; color: #d9faff; font: 800 8px/1.2 var(--telemetry, monospace); letter-spacing: .05em; text-align: center; text-shadow: 0 0 1px #b7f3ff, 0 0 2.5px #54c9e6, 0 0 4px #2495bb; text-transform: uppercase; }
 .mapFocusActions button { display: flex; align-items: center; gap: 5px; min-height: 29px; padding: 1px 3px; border: 0; border-radius: 15px; background: transparent; color: var(--orange, #ff8c69); font: 800 8px/1.15 var(--telemetry, monospace); text-align: left; text-transform: uppercase; cursor: pointer; }
@@ -302,9 +304,16 @@
   left: 50%;
   display: block;
   transform: translate(-50%, -100%);
-  font-size: 31px;
-  line-height: 1;
+  width: 25px;
+  height: 35px;
+  filter: drop-shadow(0 2px 3px #000b);
+  pointer-events: none;
 }
+.placementPin svg { position: relative; z-index: 1; display: block; width: 100%; height: 100%; overflow: visible; }
+.placementPin path { fill: #12b8c2; stroke: #062f38; stroke-width: 1; }
+.placementPin circle { fill: #f5ffff; }
+.placementPinBase { position: absolute; left: 50%; bottom: -5px; width: 25px; height: 11px; transform: translateX(-50%); border: 2px solid #80edf2; border-radius: 50%; background: #1eb5c766; box-shadow: 0 0 0 1px #062f38, 0 2px 5px #0009; }
+.placementPin[data-eligible="true"] .placementPinBase { border-color: #ffad59; background: #ff862d99; }
 .placementActions {
   position: absolute;
   top: calc(50% + 10px);
@@ -359,6 +368,7 @@
 .farmSizeEditor label { display: grid; gap: 3px; color: #eaf8fa; font-size: 9px; text-align: left; }
 .farmSizeEditor input { box-sizing: border-box; width: 100%; min-width: 0; padding: 5px 6px; border: 1px solid #51616a; border-radius: 5px; background: #0a1014; color: #fff; font: 11px var(--telemetry, monospace); }
 .farmSizeEditor > button { grid-column: 1 / -1; border-color: #8deaff; color: #8deaff; }
+@media (max-width: 620px) { .farmQuickSelect { top: calc(env(safe-area-inset-top, 0px) + 116px); } }
 .mapEditOverlay { position: absolute; inset: 0; z-index: 98; pointer-events: none; }
 .farmEditToolbar { position: absolute; top: auto; bottom: 48px; left: 50%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: min(380px, calc(100% - 24px)); box-sizing: border-box; padding: 9px 10px; transform: translateX(-50%); border: 1px solid #53616a; border-radius: 9px; background: var(--menu-bubble-surface); box-shadow: 0 5px 18px #0009; color: #8deaff; font: 600 10px/1.35 var(--telemetry, monospace); pointer-events: auto; }
 .farmEditToolbar > span { max-width: none; color: #8deaff; text-align: center; }

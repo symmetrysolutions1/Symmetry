@@ -14,7 +14,16 @@ import styles from "./game-console.module.css";
 
 type SatelliteId = "terra" | "noaa20" | "sentinel2" | "sentinel1" | "noaa21" | "aqua" | "suomiNpp" | "goes19" | "gpmCore";
 type Screen = "orbit" | "satellite" | "farm";
-type GlobeCenterRequest = { kind: "global" } | { kind: "gps"; coordinates: [number, number] };
+type GlobeCenterRequest = { kind: "global" } | { kind: "gps"; coordinates: [number, number] } | { kind: "city"; coordinates: [number, number] };
+
+const quickCities: Array<{ name: string; coordinates: [number, number] }> = [
+  { name: "Bogotá", coordinates: [-74.0721, 4.711] }, { name: "Cali", coordinates: [-76.532, 3.4516] },
+  { name: "Medellín", coordinates: [-75.5636, 6.2518] }, { name: "Barranquilla", coordinates: [-74.7813, 10.9685] },
+  { name: "Cartagena", coordinates: [-75.5144, 10.391] }, { name: "Bucaramanga", coordinates: [-73.1198, 7.1193] },
+  { name: "Palmira", coordinates: [-76.3036, 3.5394] }, { name: "Jamundí", coordinates: [-76.5386, 3.2607] },
+  { name: "Cartago", coordinates: [-75.9117, 4.7464] }, { name: "Pereira", coordinates: [-75.6961, 4.8143] },
+  { name: "Manizales", coordinates: [-75.5174, 5.0703] }, { name: "Santa Marta", coordinates: [-74.199, 11.2408] },
+];
 export type CountrySelection = { name: string; code?: string; coordinates: [number, number] };
 export type DepartmentSelection = { name: string; code: string; coordinates: [number, number] };
 type EarthClickEvent = { point: { x: number; y: number }; lngLat: { lng: number; lat: number } };
@@ -1251,6 +1260,8 @@ function Globe({
     departmentReliefLayerRef.current?.setFeature(null);
     if (centerRequest.kind === "gps") {
       map.flyTo({ center: centerRequest.coordinates, zoom: 5.6, pitch: 0, duration: 900 });
+    } else if (centerRequest.kind === "city") {
+      map.flyTo({ center: centerRequest.coordinates, zoom: 10.5, pitch: 0, duration: 1100 });
     } else {
       map.flyTo({ center: [-73.7, 4.2], zoom: 1.2, pitch: 0, duration: 1500 });
     }
@@ -1347,6 +1358,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   const [hillshadeVisible, setHillshadeVisible] = useState(false);
   const [placeLabelsVisible, setPlaceLabelsVisible] = useState(true);
   const [centerRequest, setCenterRequest] = useState<GlobeCenterRequest | null>(null);
+  const [cityQuery, setCityQuery] = useState("");
   const [gpsCoordinates, setGpsCoordinates] = useState<[number, number] | null>(null);
   const [notice, setNotice] = useState("");
   const [mapReady, setMapReady] = useState(false);
@@ -1375,7 +1387,8 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   const currentSatellite = satellites.find((satellite) => satellite.id === selected) ?? satellites[0];
 
   useEffect(() => {
-    const saved = window.sessionStorage.getItem("symmetry.explore.land.return");
+    let saved: string | null = null;
+    try { saved = window.sessionStorage.getItem("symmetry.explore.land.return"); } catch { return; }
     if (!saved || !/^\/explore\/inside(?:\?|$)/.test(saved)) return;
     const frame = window.requestAnimationFrame(() => setLandReturnUrl(saved));
     return () => window.cancelAnimationFrame(frame);
@@ -1393,7 +1406,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
       url.searchParams.set("viewBearing", String(current.getBearing()));
     }
     const destination = url.pathname + url.search;
-    window.sessionStorage.setItem("symmetry.explore.land.return", destination);
+    try { window.sessionStorage.setItem("symmetry.explore.land.return", destination); } catch { /* Navigation still works when storage is disabled. */ }
     setLandReturnUrl(destination);
   }
 
@@ -1698,9 +1711,9 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
       </header>
 
       <div className={`${styles.viewerActions} ${styles.viewerActionsExplore}`} aria-label="Controles del visor">
-        {screen === "farm" ? <Link href="/explore" onClick={rememberLandView} aria-label="Visor global" title="Visor global">
+        {screen === "farm" ? <button type="button" onClick={() => { rememberLandView(); window.location.assign("/explore"); }} aria-label="Visor global" title="Visor global">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3.4 12h17.2M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0-18M4.8 7.3h14.4M4.8 16.7h14.4" /></svg><span>VISOR<br />GLOBAL</span>
-        </Link> : <button type="button" aria-label={screen === "orbit" && landReturnUrl ? "Visor central" : "Visor global"} title={screen === "orbit" && landReturnUrl ? "Volver a la vista anterior de Land" : "Visor global"} aria-pressed={!landReturnUrl && screen === "orbit" && !isFullMap && !selectedCountry} onClick={screen === "orbit" && landReturnUrl ? () => router.push(landReturnUrl) : returnToGlobalViewer}>
+        </button> : <button type="button" aria-label={screen === "orbit" && landReturnUrl ? "Visor central" : "Visor global"} title={screen === "orbit" && landReturnUrl ? "Volver a la vista anterior de Land" : "Visor global"} aria-pressed={!landReturnUrl && screen === "orbit" && !isFullMap && !selectedCountry} onClick={screen === "orbit" && landReturnUrl ? () => window.location.assign(landReturnUrl) : returnToGlobalViewer}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3.4 12h17.2M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0-18M4.8 7.3h14.4M4.8 16.7h14.4" /></svg><span>VISOR<br />{screen === "orbit" && landReturnUrl ? "CENTRAL" : "GLOBAL"}</span>
         </button>}
         <button type="button" aria-label="Centrar GPS" title="Centrar en la ubicación GPS del dispositivo" onClick={centerOnGps}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" /><path d="M12 1v4M12 19v4M1 12h4m14 0h4" /></svg><span>CENTRAR<br />GPS</span></button>
@@ -1785,6 +1798,18 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
           {(screen !== "satellite" || notice) && <div className={`${styles.mapNotice} ${styles.mapNoticeGlobal}`} role="status">
             <span className={styles.mapNoticeContext}>{selectedCountry ? `VISOR ${selectedCountry.name}` : "VISOR GLOBAL"}</span>
             <span className={styles.mapNoticePrompt}>{notice || (selectedDepartment ? "ENTRA AL DEPARTAMENTO" : selectedCountry?.name.toLowerCase() === "colombia" && isFullMap ? "SELECCIONA UN DEPARTAMENTO" : selectedCountry ? "SELECCIONA UNA REGIÓN" : "SELECCIONA UN PAÍS")}{notice && <button onClick={() => setNotice("")} type="button" aria-label="Cerrar aviso">×</button>}</span>
+            <div className={styles.citySearch}>
+              <input aria-label="Buscar ciudad" list="explore-city-options" placeholder="BUSCAR CIUDAD" value={cityQuery} onChange={(event) => setCityQuery(event.target.value)} onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                const city = quickCities.find((item) => item.name.localeCompare(cityQuery.trim(), "es", { sensitivity: "base" }) === 0);
+                if (city) { setCenterRequest({ kind: "city", coordinates: city.coordinates }); setNotice(""); }
+              }} />
+              <datalist id="explore-city-options">{quickCities.map((city) => <option key={city.name} value={city.name} />)}</datalist>
+              <button type="button" aria-label="Ir a la ciudad" onClick={() => {
+                const city = quickCities.find((item) => item.name.localeCompare(cityQuery.trim(), "es", { sensitivity: "base" }) === 0);
+                if (city) { setCenterRequest({ kind: "city", coordinates: city.coordinates }); setNotice(""); }
+              }}>↗</button>
+            </div>
           </div>}
 
           <small className={styles.globeAttribution} title="Tiles © Esri, Maxar, Earthstar Geographics, and the GIS User Community">MAPA © ESRI · MAXAR · EARTHSTAR · NOMBRES NATURAL EARTH</small>
@@ -1801,8 +1826,8 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
             />
             <nav className={`${styles.mapNavigation} ${styles.farmNavigation}`} aria-label="Navegación de Explore Inside">
               <div className={styles.mapNavigationLeft}>
-                <Link href="/explore" onClick={rememberLandView} aria-label="Volver al visor global">↙ <span>VOLVER AL GLOBO</span></Link>
-                <Link className={styles.mapNavigationColombia} href="/explore?country=Colombia" aria-label="Volver al visor Colombia">↙ <span>VOLVER A COLOMBIA</span></Link>
+                <button type="button" onClick={() => { rememberLandView(); window.location.assign("/explore"); }} aria-label="Volver al visor global">↙ <span>VOLVER AL GLOBO</span></button>
+                <button className={styles.mapNavigationColombia} type="button" onClick={() => window.location.assign("/explore?country=Colombia")} aria-label="Volver al visor Colombia">↙ <span>VOLVER A COLOMBIA</span></button>
               </div>
             </nav>
             <div className={`${styles.mapNotice} ${styles.mapNoticeInside}`} role="status">

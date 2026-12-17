@@ -173,7 +173,7 @@ export function animalStructureFootprint(farm: Farm, structure: FarmStructure): 
   return rectangle(farm, east - build.width / 2, north - build.depth / 2, build.width, build.depth);
 }
 
-export function farmStructureError(farm: Farm, point: Coordinate, plots: Plot[], build: LivestockBuild) {
+export function farmStructureError(farm: Farm, point: Coordinate, plots: Plot[], build: { id: LivestockBuild["id"]; width: number; depth: number }) {
   const [x, y] = toFarmMeters(farm, point);
   const halfWidth = build.width / 2, halfDepth = build.depth / 2;
   const footprint = rectangle(farm, x - halfWidth, y - halfDepth, build.width, build.depth);
