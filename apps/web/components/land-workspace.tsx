@@ -327,9 +327,13 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     onFocusLimitChange(80);
     const target = new LngLat(asset.center[0], asset.center[1]);
     const pitch = 50;
-    const { zoom } = native.calculateCameraOptionsFromTo(target, 80 / Math.cos(pitch * Math.PI / 180), target, 0);
+    const owner = land.farms.find((item) => item.id === asset.farmId);
+    const focusHeight = asset.kind === "farm" && owner
+      ? Math.max(120, Math.max(owner.width ?? 100, owner.depth ?? 100) * 1.6)
+      : 80;
+    const { zoom } = native.calculateCameraOptionsFromTo(target, focusHeight / Math.cos(pitch * Math.PI / 180), target, 0);
     native.flyTo({ center: asset.center, zoom: typeof zoom === "number" ? Math.min(native.getMaxZoom(), zoom) : native.getMaxZoom(), pitch, duration: 750 });
-  }, [map, onFocusLimitChange]);
+  }, [map, onFocusLimitChange, land.farms]);
 
   useEffect(() => {
     if (!focusedAsset) return;

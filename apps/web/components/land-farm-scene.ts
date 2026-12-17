@@ -592,15 +592,18 @@ function localMatrix(source: Matrix, center: Coordinate, height: number, scaleEa
   const radians = bearing * Math.PI / 180;
   const cosine = Math.cos(radians), sine = Math.sin(radians);
   const modelEast = modelOrigin?.[0] ?? 0, modelSouth = modelOrigin?.[2] ?? 0;
-  const originX = origin.x - (modelEast * cosine * scaleEast + modelSouth * sine * scaleNorth) * scale;
-  const originY = origin.y - (-modelEast * sine * scaleEast + modelSouth * cosine * scaleNorth) * scale;
+  const originX = origin.x - (modelEast * cosine * scaleEast - modelSouth * sine * scaleNorth) * scale;
+  const originY = origin.y - (modelEast * sine * scaleEast + modelSouth * cosine * scaleNorth) * scale;
   const originZ = origin.z - (modelOrigin?.[1] ?? 0) * scale;
   // Assemble in double precision so a meter-scale building stays stable at high zoom.
   const result = new Float32Array(16);
   for (let axis = 0; axis < 4; axis++) {
-    result[axis] = (source[axis] * cosine - source[axis + 8] * sine) * scale * scaleEast;
-    result[axis + 4] = source[axis + 4] * scale;
-    result[axis + 8] = (source[axis] * sine + source[axis + 8] * cosine) * scale * scaleNorth;
+    // Model coordinates use X/Z for the ground plane and Y for height.
+    // Rotate only the horizontal axes; keeping the vertical column intact
+    // prevents houses, plots, and animal shelters from tilting skyward.
+    result[axis] = (source[axis] * cosine + source[axis + 4] * sine) * scale * scaleEast;
+    result[axis + 4] = source[axis + 8] * scale;
+    result[axis + 8] = (-source[axis] * sine + source[axis + 4] * cosine) * scale * scaleNorth;
     result[axis + 12] = source[axis + 12] + source[axis] * originX + source[axis + 4] * originY + source[axis + 8] * originZ;
   }
   return result;
