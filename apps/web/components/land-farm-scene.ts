@@ -703,9 +703,9 @@ export function addFarmScene(map: MapLibre) {
         const houseElevation = houseLocation.every(Number.isFinite) ? terrainElevation(map, farm, houseLocation) : null;
         if (house && houseElevation !== null) {
           draw(house, houseLocation, houseElevation + .15, 1, 1, 1,
-            [house.center[0], house.center[1] - house.size[1] / 2, house.center[2]], false, farm.bearing ?? 0);
-          if (houseFacade) draw(houseFacade, houseLocation, houseElevation + .15, 1, 1, 1, undefined, false, farm.bearing ?? 0);
-          if (houseSilo) draw(houseSilo, houseLocation, houseElevation + .15, 1, 1, 1, undefined, false, farm.bearing ?? 0);
+            [house.center[0], house.center[1] - house.size[1] / 2, house.center[2]], false, farm.houseBearing ?? farm.bearing ?? 0);
+          if (houseFacade) draw(houseFacade, houseLocation, houseElevation + .15, 1, 1, 1, undefined, false, farm.houseBearing ?? farm.bearing ?? 0);
+          if (houseSilo) draw(houseSilo, houseLocation, houseElevation + .15, 1, 1, 1, undefined, false, farm.houseBearing ?? farm.bearing ?? 0);
         }
         const farmElevation = terrainElevation(map, farm, farm.center);
         for (const building of farm.structures ?? []) {

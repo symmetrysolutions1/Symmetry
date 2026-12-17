@@ -10,9 +10,13 @@
 .mapFocusBar { position: absolute; z-index: 99; bottom: 53px; left: 50%; display: grid; gap: 5px; width: min(208px, calc(100% - 166px)); box-sizing: border-box; padding: 8px; transform: translateX(-50%); border: 1px solid #8deaff; border-radius: 10px; background: #111d23ed; box-shadow: 0 7px 20px #000a; color: #dff7fa; text-align: center; pointer-events: auto; }
 .mapFocusBar strong { font: 700 10px/1.25 var(--telemetry, monospace); letter-spacing: .04em; }
 .mapFocusBar button { padding: 5px 6px; border: 1px solid #f5f3ed99; border-radius: 6px; background: #ffffffcc; color: #111d23; font: 700 9px/1.2 var(--telemetry, monospace); cursor: pointer; }
-.farmQuickSelect { position: absolute; z-index: 56; top: calc(env(safe-area-inset-top, 0px) + 150px); right: max(8px, env(safe-area-inset-right, 0px)); display: flex; align-items: center; gap: 5px; max-width: min(190px, 48vw); padding: 3px 5px; border: 1px solid #6cc9dd; border-radius: 4px; background: #0c1e27; color: #8deaff; font: 700 8px/1.2 var(--telemetry, monospace); }
-.farmQuickSelect select { min-width: 0; max-width: 132px; padding: 3px 5px; border: 1px solid #41545a; border-radius: 3px; background: #11181c; color: var(--orange, #ff8c69); font: inherit; }
-.farmQuickSelect option { color: var(--orange, #ff8c69); }
+.farmQuickSelect { position: absolute; z-index: 101; top: calc(env(safe-area-inset-top, 0px) + 150px); right: max(8px, env(safe-area-inset-right, 0px)); display: flex; align-items: center; gap: 5px; max-width: min(190px, 48vw); padding: 3px 5px; border: 1px solid #6cc9dd; border-radius: 4px; background: #0c1e27; color: #8deaff; font: 700 8px/1.2 var(--telemetry, monospace); }
+.farmSelectButton { display: flex; align-items: center; justify-content: space-between; gap: 7px; min-width: 0; max-width: 132px; padding: 3px 5px; border: 1px solid #41545a; border-radius: 3px; background: #11181c; color: var(--orange, #ff8c69); font: inherit; cursor: pointer; }
+.farmSelectButton:focus-visible, .farmSelectList button:focus-visible { outline: 2px solid #d3f7ff; outline-offset: 2px; }
+.farmSelectList { position: absolute; top: calc(100% + 4px); right: 0; display: grid; gap: 2px; min-width: 145px; max-height: min(40dvh, 300px); overflow-y: auto; padding: 4px; border: 1px solid #6cc9dd; border-radius: 6px; background: #111b21f5; box-shadow: 0 7px 18px #000a; }
+.farmSelectList button { width: 100%; padding: 7px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--orange, #ff8c69); font: 700 9px/1.2 var(--telemetry, monospace); text-align: left; cursor: pointer; }
+.farmSelectList button:hover, .farmSelectList button[aria-current="true"] { background: #29424a; color: #fff; }
+.farmResetButton { color: #ff9b9b; }
 .farmQuickSelect > span { color: #f2eee3; }
 .mapFocusActions { position: absolute; z-index: 100; display: grid; gap: 2px; width: 132px; max-height: calc(100dvh - 125px); box-sizing: border-box; padding: 6px; overflow: auto; border: 1px solid #465158; border-radius: 15px; background: #11181cb3; box-shadow: 0 0 0 1px #27343a, 0 8px 22px #000b; color: #eee9dc; pointer-events: auto; backdrop-filter: blur(7px); transform: scale(var(--focus-menu-scale, 1)); transform-origin: center; transition: transform .18s ease-out; }
 .mapFocusActions strong { padding: 2px 2px 4px; border-bottom: 1px solid #39454b; color: #fff; font: 800 8px/1.2 var(--telemetry, monospace); letter-spacing: .05em; text-align: center; text-shadow: 0 0 .5px #ffffff80, 0 0 1.25px #ffffff59, 0 0 2px #ffffff40; text-transform: uppercase; }
@@ -426,6 +430,19 @@
 .houseJoystick circle:first-child { fill: var(--menu-bubble-surface); fill-opacity: .78; stroke: var(--menu-bubble-border); stroke-width: 3; }
 .houseJoystick circle:nth-child(2) { fill: none; stroke: currentColor; stroke-opacity: .4; stroke-width: 2.5; }
 .houseJoystick path { fill: none; stroke: currentColor; stroke-opacity: .88; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.transformControl { position: absolute; z-index: 4; width: 80px; height: 80px; transform: translate(-50%, -50%); color: #e8f7f8; pointer-events: auto; touch-action: none; }
+.transformControl button { position: absolute; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: grab; touch-action: none; }
+.transformControl button:active { cursor: grabbing; }
+.transformControl button:focus-visible { outline: 2px solid #9deaff; outline-offset: 2px; }
+.rotateRing { inset: 0; width: 80px; height: 80px; }
+.rotateRing svg { width: 20px; height: 20px; overflow: visible; filter: drop-shadow(0 2px 4px #000b); }
+.rotateRing path { fill: none; stroke: #d9f8fa; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.moveOrb { top: 20px; left: 20px; width: 40px; height: 40px; }
+.moveOrb svg { width: 10px; height: 10px; }
+.moveOrb circle:first-child { fill: #17252bec; stroke: #9deaff; stroke-width: 3; }
+.moveOrb circle:nth-child(2) { fill: none; stroke: #a5d9e3; stroke-width: 2; }
+.moveOrb path { fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.transformLabel { position: absolute; top: 51px; left: 50%; padding: 1px 3px; transform: translateX(-50%); border-radius: 3px; background: #102027e6; color: #d9f8fa; font: 700 7px/1.2 var(--telemetry, monospace); text-transform: uppercase; white-space: nowrap; pointer-events: none; }
 .construction {
   position: absolute;
   z-index: 97;

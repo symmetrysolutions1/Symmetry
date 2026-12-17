@@ -1,15 +1,15 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import viewerStyles from "./game-console.module.css";
 import type { MapLibreMap as ViewerMap } from "@/components/nature-viewers/fire-map";
 import { LngLat, type Map as MapLibre, type MapMouseEvent } from "maplibre-gl";
 import {
-  area, createFarm, emptyLand, farmBoundary, farmContainsPoint, farmPlacementFeatures, farmsOverlap, farmStructureError, FARM_PLACEMENT_HEIGHT,
-  findPlot, animalStructureFootprint, farmBoundaryClearance, farmContainsFootprint, farmHouseFootprint, farmHousePlacementError, footprintPlacementFeatures, fromFarmMeters, improvements, landFeatures, livestock, lotPlacementFeatures, plotAt, plotByNumber, resizeFarmBoundary, toFarmMeters, toMeters, validateAnimalArea, validatePlot,
-  fertilizers, plantingMethods, type Coordinate, type ExportStage, type Fertilizer, type FarmStructure, type Harvest, type Land, type LandResource, type LivestockBuild, type Planting, type Plot,
+  area, createFarm, emptyLand, farmBoundary, farmContainsPoint, farmNumber, farmPlacementFeatures, farmsIntersect, farmsOverlap, farmStructureError, FARM_PLACEMENT_HEIGHT,
+  findPlot, animalStructureFootprint, farmBoundaryClearance, farmContainsFootprint, farmHouseFootprint, farmHousePlacementError, footprintPlacementFeatures, fromFarmMeters, improvements, landFeatures, livestock, lotPlacementFeatures, nextFarmNumber, plotAt, plotByNumber, resizeFarmBoundary, toFarmMeters, toMeters, transformFarmGeometry, validateAnimalArea, validatePlot,
+  fertilizers, plantingMethods, type Coordinate, type ExportStage, type Fertilizer, type Farm, type FarmStructure, type Harvest, type Land, type LandResource, type LivestockBuild, type Planting, type Plot,
 } from "./land-model";
 import { addFarmScene, readFarmRelief } from "./land-farm-scene";
 import styles from "./land-workspace.module.css";
@@ -180,6 +180,29 @@ function FourWayMoveIcon() {
   </svg>;
 }
 
+function FarmTransformControl({ label, position, onStart, onMove, onEnd, onKeyDown }: {
+  label: string;
+  position: { x: number; y: number };
+  onStart: (action: "move" | "rotate", event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onMove: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onEnd: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onKeyDown: (action: "move" | "rotate", event: ReactKeyboardEvent<HTMLButtonElement>) => void;
+}) {
+  return <div className={styles.transformControl} style={{ left: position.x, top: position.y }}>
+    <button className={styles.rotateRing} type="button" aria-label={`Girar ${label} 360 grados`} title={`Girar ${label}`}
+      onPointerDown={(event) => onStart("rotate", event)} onPointerMove={onMove} onPointerUp={onEnd} onPointerCancel={onEnd}
+      onKeyDown={(event) => onKeyDown("rotate", event)}>
+      <svg viewBox="0 0 80 80" focusable="false" aria-hidden="true">
+        <path d="m67 35 6 6 3-8 M13 45 7 39 4 47" />
+      </svg>
+    </button>
+    <button className={styles.moveOrb} type="button" aria-label={`Mover ${label}`} title={`Mover ${label}`}
+      onPointerDown={(event) => onStart("move", event)} onPointerMove={onMove} onPointerUp={onEnd} onPointerCancel={onEnd}
+      onKeyDown={(event) => onKeyDown("move", event)}><FourWayMoveIcon /></button>
+    <span className={styles.transformLabel}>{label}</span>
+  </div>;
+}
+
 function coordinateInsidePolygon(point: Coordinate, polygon: Coordinate[]) {
   let inside = false;
   for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index++) {
@@ -190,6 +213,18 @@ function coordinateInsidePolygon(point: Coordinate, polygon: Coordinate[]) {
     if (crosses) inside = !inside;
   }
   return inside;
+}
+
+function measureFarm(farm: Farm, points: Coordinate[]) {
+  if (points.length < 3) return null;
+  const world = points.map((point) => toMeters(farm, point));
+  const edgeEast = world[1][0] - world[0][0], edgeNorth = world[1][1] - world[0][1];
+  const bearing = Math.atan2(edgeNorth, edgeEast) * 180 / Math.PI;
+  const radians = -bearing * Math.PI / 180;
+  const local = world.map(([east, north]) => [east * Math.cos(radians) - north * Math.sin(radians), east * Math.sin(radians) + north * Math.cos(radians)] as Coordinate);
+  const width = Math.max(...local.map(([east]) => east)) - Math.min(...local.map(([east]) => east));
+  const depth = Math.max(...local.map(([, north]) => north)) - Math.min(...local.map(([, north]) => north));
+  return { width, depth, bearing };
 }
 
 function resourceRectangle(center: Coordinate, latitude: number): Coordinate[] {
@@ -254,6 +289,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   const [submenuPage, setSubmenuPage] = useState<SubmenuPage>("root");
   const [panel, setPanel] = useState<Panel | null>(null);
   const [farmId, setFarmId] = useState("");
+  const [farmSelectorOpen, setFarmSelectorOpen] = useState(false);
   const [selected, setSelected] = useState<Plot>();
   const [selectedAnimal, setSelectedAnimal] = useState<{ farmId: string; kind: LivestockBuild["id"] } | null>(null);
   const [mode, setMode] = useState<"insert" | "build-animal" | "add-lot" | "vertex" | "resource-draw" | "select-plot-vertex" | "farm-vertex" | "harvest" | "select-farm-lot" | "select-farm-upgrades" | "select-farm-animals" | "select-plant-lot" | "select-fertilizer-lot" | null>(null);
@@ -287,6 +323,8 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   const [draft, setDraft] = useState<Coordinate[]>();
   const [farmDraft, setFarmDraft] = useState<Coordinate[]>();
   const [houseDraft, setHouseDraft] = useState<Coordinate>();
+  const [farmEdit, setFarmEdit] = useState<{ farm: Farm; plots: Plot[] } | null>(null);
+  const [terrainJoystick, setTerrainJoystick] = useState<{ x: number; y: number } | null>(null);
   const [size, setSize] = useState("");
   const [harvestIds, setHarvestIds] = useState<string[]>([]);
   const [note, setNote] = useState("");
@@ -294,6 +332,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   const [writeError, setWriteError] = useState(false);
   const [lookupError, setLookupError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
+  const farmSelector = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLElement>(null);
   const submenu = useRef<HTMLElement>(null);
   const selectionMarkerRef = useRef<HTMLSpanElement>(null);
@@ -308,20 +347,40 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   const farmDragMoved = useRef(false);
   const farmDragStart = useRef<[number, number] | null>(null);
   const farmDragReset = useRef<number | null>(null);
+  const transformGesture = useRef<{ pointerId: number; target: "farm" | "house"; action: "move" | "rotate";
+    startX: number; startY: number; lastAngle: number; angleDelta: number; farm: Farm; plots: Plot[] } | null>(null);
   const hasFarms = land.farms.length > 0;
   const farm = land.farms.find((item) => item.id === farmId);
   const activeFarm = farm ?? land.farms[0];
-  const proposedFarm = farm && farmDraft ? { ...farm, boundary: farmDraft } : undefined;
+  const farmTransformVisible = mode === "farm-vertex" || focusedAsset?.kind === "farm";
+  const editingFarm = farmTransformVisible && farmEdit && farm && farmEdit.farm.id === farm.id ? farmEdit.farm : farm;
+  const proposedFarm = useMemo(() => editingFarm && farmDraft
+    ? { ...editingFarm, boundary: farmDraft, houseLocation: houseDraft ?? editingFarm.houseLocation }
+    : undefined, [editingFarm, farmDraft, houseDraft]);
+  const workingLand = useMemo(() => farmEdit && proposedFarm && farmTransformVisible
+    ? { ...land, farms: land.farms.map((item) => item.id === proposedFarm.id ? proposedFarm : item), plots: farmEdit?.plots ?? land.plots }
+    : land, [land, farmEdit, proposedFarm, farmTransformVisible]);
   const farmEditCutsLots = mode === "farm-vertex" && proposedFarm
-    ? land.plots.some((plot) => plot.farmId === proposedFarm.id && !farmContainsFootprint(proposedFarm, plot.points))
+    ? workingLand.plots.some((plot) => plot.farmId === proposedFarm.id && !farmContainsFootprint(proposedFarm, plot.points))
     : false;
   const farmEditCutsAnimals = mode === "farm-vertex" && proposedFarm
     ? proposedFarm.structures?.some((structure) => !farmContainsFootprint(proposedFarm, animalStructureFootprint(proposedFarm, structure))) ?? false
     : false;
   const farmEditCutsAreas = farmEditCutsLots || farmEditCutsAnimals;
+  const farmMeasurements = proposedFarm && farmDraft ? measureFarm(proposedFarm, farmDraft) : null;
+  const farmEditSizeError = farmMeasurements && (!Number.isFinite(farmMeasurements.width + farmMeasurements.depth)
+    || farmMeasurements.width < 20 || farmMeasurements.depth < 20 || farmMeasurements.width > 10_000 || farmMeasurements.depth > 10_000)
+    ? "El terreno debe medir entre 20 y 10.000 m de ancho y de largo." : "";
+  const farmEditOverlaps = proposedFarm ? land.farms.some((item) => item.id !== proposedFarm.id && farmsIntersect(proposedFarm, item)) : false;
+  const farmEditHouseError = proposedFarm
+    ? farmHousePlacementError(proposedFarm, houseDraft ?? proposedFarm.houseLocation ?? proposedFarm.center, workingLand.plots)
+    : "";
   const farmEditWarning = farmEditCutsLots
     ? "No puedes recortar los lotes que ya tienes montados. Primero elimina el lote."
-    : "No puedes recortar las áreas de animales que ya tienes montadas. Primero modifica o elimina el área animal.";
+    : farmEditCutsAnimals ? "No puedes recortar las áreas de animales que ya tienes montadas. Primero modifica o elimina el área animal."
+      : farmEditOverlaps ? "La finca no puede superponerse a otra finca."
+        : farmEditSizeError || farmEditHouseError;
+  const farmEditInvalid = farmEditCutsAreas || farmEditOverlaps || Boolean(farmEditSizeError || farmEditHouseError);
   const houseJoystickOpen = houseJoystick !== null;
   const selectingMapTarget = mode === "select-farm-lot" || mode === "select-farm-upgrades" || mode === "select-farm-animals"
     || mode === "select-plant-lot" || mode === "select-fertilizer-lot"
@@ -342,6 +401,22 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   useEffect(() => { farmDraftRef.current = farmDraft; }, [farmDraft]);
   useEffect(() => { plotDraftRef.current = draft; }, [draft]);
   useEffect(() => { houseDraftRef.current = houseDraft; }, [houseDraft]);
+
+  useEffect(() => {
+    if (!farmSelectorOpen) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (!farmSelector.current?.contains(event.target as Node)) setFarmSelectorOpen(false);
+    };
+    const closeEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFarmSelectorOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("keydown", closeEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("keydown", closeEscape);
+    };
+  }, [farmSelectorOpen]);
 
   const closeMapFocus = useCallback(() => {
     setFocusedAsset(null);
@@ -365,13 +440,18 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       focusReturn.current = { center: [location.lng, location.lat], zoom: native.getZoom(),
         pitch: native.getPitch(), bearing: native.getBearing() };
     }
+    const owner = land.farms.find((item) => item.id === asset.farmId);
     setFocusedAsset(asset);
+    if (asset.kind === "farm" && owner) {
+      setFarmEdit({ farm: owner, plots: land.plots });
+      setFarmDraft(farmBoundary(owner));
+      setHouseDraft(owner.houseLocation ?? owner.center);
+    }
     setPendingFocusDelete(false);
     setMessage("");
     onFocusLimitChange(80);
     const target = new LngLat(asset.center[0], asset.center[1]);
     const pitch = 50;
-    const owner = land.farms.find((item) => item.id === asset.farmId);
     const focusHeight = asset.kind === "farm" && owner
       ? Math.max(180, Math.max(owner.width ?? 100, owner.depth ?? 100) * 2.5)
       : asset.kind === "house" ? 150 : 110;
@@ -380,7 +460,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     native.flyTo({ center: asset.center, zoom: typeof zoom === "number" ? Math.min(native.getMaxZoom(), zoom) : native.getMaxZoom(), pitch,
       offset: compactViewport ? [Math.min(56, native.getCanvas().clientWidth * .16), Math.min(56, native.getCanvas().clientHeight * .12)] : [0, 0],
       duration: 750 });
-  }, [map, onFocusLimitChange, land.farms]);
+  }, [map, onFocusLimitChange, land.farms, land.plots]);
 
   useEffect(() => {
     if (!focusedAsset) return;
@@ -749,8 +829,8 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   }, [map]);
 
   useEffect(() => {
-    map?.getSource(sourceId)?.setData?.(landFeatures(land, mode === "harvest" || mode === "select-plot-vertex" ? undefined : selected, draft, harvestIds, farmDraft, mode === "resource-draw" ? resourceKind ?? undefined : undefined));
-  }, [map, land, selected, draft, mode, harvestIds, farmDraft, resourceKind]);
+    map?.getSource(sourceId)?.setData?.(landFeatures(workingLand, mode === "harvest" || mode === "select-plot-vertex" ? undefined : selected, draft, harvestIds, farmDraft, mode === "resource-draw" ? resourceKind ?? undefined : undefined));
+  }, [map, workingLand, selected, draft, mode, harvestIds, farmDraft, resourceKind]);
 
   useEffect(() => {
     const points = mode === "farm-vertex" ? farmDraft : mode === "vertex" || mode === "resource-draw" ? draft : undefined;
@@ -782,9 +862,8 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   }, [map, hasFarms]);
 
   useEffect(() => {
-    farmScene.current?.update(land.farms, land.plots, undefined,
-      mode === "farm-vertex" && farm && houseDraft ? { farmId: farm.id, location: houseDraft } : undefined);
-  }, [map, land.farms, land.plots, mode, farm, houseDraft]);
+    farmScene.current?.update(workingLand.farms, workingLand.plots);
+  }, [map, workingLand]);
 
   useEffect(() => {
     if (!map || !loaded || !land.farms.some((item) => !item.relief)) return;
@@ -864,11 +943,13 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   }, [mode, onPlacementLimitChange]);
 
   useEffect(() => {
-    if (!map || mode !== "farm-vertex" || !farm || !houseJoystickOpen) return;
+    if (!map || !farmTransformVisible || !editingFarm || !farmDraft?.length) return;
     const native = map as unknown as MapLibre;
     const update = () => {
-      const projected = native.project(houseDraftRef.current ?? farm.houseLocation ?? farm.center);
-      setHouseJoystick((current) => current && (current.x !== projected.x || current.y !== projected.y) ? { x: projected.x, y: projected.y } : current);
+      const house = native.project(houseDraftRef.current ?? editingFarm.houseLocation ?? editingFarm.center);
+      const terrain = native.project([(farmDraft[0][0] + farmDraft[1][0]) / 2, (farmDraft[0][1] + farmDraft[1][1]) / 2]);
+      setHouseJoystick((current) => !current || current.x !== house.x || current.y !== house.y ? { x: house.x, y: house.y } : current);
+      setTerrainJoystick((current) => !current || current.x !== terrain.x || current.y !== terrain.y ? { x: terrain.x, y: terrain.y } : current);
     };
     native.on("move", update);
     native.on("rotate", update);
@@ -879,7 +960,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       native.off("rotate", update);
       native.off("resize", update);
     };
-  }, [map, mode, farm, houseJoystickOpen]);
+  }, [map, farmTransformVisible, editingFarm, farmDraft, houseDraft]);
 
   useEffect(() => {
     if (!map || mode !== "vertex" || !draft || !houseJoystickOpen) return;
@@ -1027,6 +1108,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
           setFarmId(tappedFarm.id);
           setFarmDraft(farmBoundary(tappedFarm));
           setHouseDraft(tappedFarm.houseLocation ?? tappedFarm.center);
+          setFarmEdit({ farm: tappedFarm, plots: land.plots });
           setFarmVertexAction(null);
           setFarmVertexPosition(null);
           setHouseJoystick(null);
@@ -1334,6 +1416,109 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     });
   }
 
+  function applyFarmTransformation(source: { farm: Farm; plots: Plot[] }, center: Coordinate, bearing: number) {
+    const transformed = transformFarmGeometry(source.farm, source.plots, center, ((bearing % 360) + 360) % 360);
+    setFarmEdit(transformed);
+    setFarmDraft(transformed.farm.boundary);
+    setHouseDraft(transformed.farm.houseLocation);
+  }
+
+  function startTransform(target: "farm" | "house", action: "move" | "rotate", event: ReactPointerEvent<HTMLButtonElement>) {
+    if (!map || !farmEdit || !farmTransformVisible) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = event.currentTarget.getBoundingClientRect();
+    transformGesture.current = {
+      pointerId: event.pointerId, target, action, startX: event.clientX, startY: event.clientY,
+      lastAngle: Math.atan2(event.clientY - rect.top - rect.height / 2, event.clientX - rect.left - rect.width / 2),
+      angleDelta: 0,
+      farm: { ...farmEdit.farm, boundary: farmDraft, houseLocation: houseDraft ?? farmEdit.farm.houseLocation },
+      plots: farmEdit.plots,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveTransform(event: ReactPointerEvent<HTMLButtonElement>) {
+    const gesture = transformGesture.current;
+    if (!map || !gesture || gesture.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (gesture.action === "rotate") {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const angle = Math.atan2(event.clientY - rect.top - rect.height / 2, event.clientX - rect.left - rect.width / 2);
+      let step = angle - gesture.lastAngle;
+      if (step > Math.PI) step -= 2 * Math.PI;
+      if (step < -Math.PI) step += 2 * Math.PI;
+      gesture.angleDelta += step * 180 / Math.PI;
+      gesture.lastAngle = angle;
+      if (gesture.target === "farm") {
+        applyFarmTransformation({ farm: gesture.farm, plots: gesture.plots }, gesture.farm.center, (gesture.farm.bearing ?? 0) - gesture.angleDelta);
+      } else {
+        setFarmEdit((current) => current ? { ...current, farm: { ...current.farm,
+          houseBearing: (((gesture.farm.houseBearing ?? gesture.farm.bearing ?? 0) - gesture.angleDelta) % 360 + 360) % 360 } } : current);
+      }
+      return;
+    }
+    const native = map as unknown as MapLibre;
+    const bounds = native.getCanvas().getBoundingClientRect();
+    const start = native.unproject([gesture.startX - bounds.left, gesture.startY - bounds.top]);
+    const end = native.unproject([event.clientX - bounds.left, event.clientY - bounds.top]);
+    const deltaLng = end.lng - start.lng, deltaLat = end.lat - start.lat;
+    if (gesture.target === "farm") {
+      applyFarmTransformation({ farm: gesture.farm, plots: gesture.plots },
+        [gesture.farm.center[0] + deltaLng, gesture.farm.center[1] + deltaLat], gesture.farm.bearing ?? 0);
+    } else {
+      const house = gesture.farm.houseLocation ?? gesture.farm.center;
+      const location: Coordinate = [house[0] + deltaLng, house[1] + deltaLat];
+      setHouseDraft(location);
+      setFarmEdit((current) => current ? { ...current, farm: { ...current.farm, houseLocation: location } } : current);
+    }
+  }
+
+  function endTransform(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (transformGesture.current?.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    transformGesture.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    if (focusedAsset?.kind === "farm") {
+      setFocusedAsset(null);
+      focusReturn.current = null;
+      onFocusLimitChange(null);
+      setMode("farm-vertex");
+    }
+    setMessage("Posición ajustada. Pulsa Guardar finca para conservar el cambio.");
+  }
+
+  function keyboardTransform(target: "farm" | "house", action: "move" | "rotate", event: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (!farmEdit || !map) return;
+    const arrows: Record<string, Coordinate> = { ArrowUp: [0, 2], ArrowDown: [0, -2], ArrowLeft: [-2, 0], ArrowRight: [2, 0] };
+    if (!arrows[event.key]) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (focusedAsset?.kind === "farm") {
+      setFocusedAsset(null);
+      focusReturn.current = null;
+      onFocusLimitChange(null);
+      setMode("farm-vertex");
+    }
+    if (action === "rotate") {
+      const delta = event.key === "ArrowLeft" || event.key === "ArrowDown" ? 15 : -15;
+      if (target === "farm") applyFarmTransformation(farmEdit, farmEdit.farm.center, (farmEdit.farm.bearing ?? 0) + delta);
+      else setFarmEdit((current) => current ? { ...current, farm: { ...current.farm,
+        houseBearing: (((current.farm.houseBearing ?? current.farm.bearing ?? 0) + delta) % 360 + 360) % 360 } } : current);
+    } else {
+      const [east, north] = arrows[event.key];
+      if (target === "farm") applyFarmTransformation(farmEdit, fromFarmMeters({ center: farmEdit.farm.center, bearing: 0 }, east, north), farmEdit.farm.bearing ?? 0);
+      else {
+        const house = houseDraft ?? farmEdit.farm.houseLocation ?? farmEdit.farm.center;
+        const location = fromFarmMeters({ center: house, bearing: 0 }, east, north);
+        setHouseDraft(location);
+        setFarmEdit((current) => current ? { ...current, farm: { ...current.farm, houseLocation: location } } : current);
+      }
+    }
+  }
+
   function selectFarmForOperations(id: string) {
     if (id === farmId) return;
     setFarmId(id);
@@ -1348,8 +1533,31 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     const target = land.farms.find((item) => item.id === id);
     if (!target) return;
     setFarmId(id);
+    setFarmSelectorOpen(false);
     openMapFocus({ kind: "farm", id, farmId: id, title: target.name.toLocaleUpperCase("es-CO"),
       center: target.center, points: farmBoundary(target) });
+  }
+
+  function resetFarmsExceptNine() {
+    const kept = land.farms.find((item) => farmNumber(item.name) === 9);
+    if (!kept) { setMessage("La finca 09 no está guardada en este navegador."); return; }
+    try {
+      localStorage.setItem("symmetry.explore.land.before-reset.v1", JSON.stringify(land));
+    } catch {
+      setMessage("No se pudo guardar una copia local. No se reiniciaron las fincas.");
+      return;
+    }
+    setLand((current) => ({ ...current,
+      farms: current.farms.filter((item) => item.id === kept.id).map((item) => ({ ...item, name: "Finca 09" })),
+      plots: current.plots.filter((item) => item.farmId === kept.id),
+      movements: current.movements.filter((item) => item.farmId === kept.id),
+      harvests: current.harvests.filter((item) => item.farmId === kept.id),
+    }));
+    setFarmId(kept.id);
+    setFarmSelectorOpen(false);
+    setFocusedAsset(null);
+    setMode(null);
+    setMessage("Se conservó la finca 09. El siguiente número disponible será 01.");
   }
 
   function saveGeometry(points: Coordinate[]) {
@@ -1502,6 +1710,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     setSize("");
     setFarmDraft(farmBoundary(target));
     setHouseDraft(target.houseLocation ?? target.center);
+    setFarmEdit({ farm: target, plots: land.plots });
     setConfirmFarmDelete(false);
     setSubmenuPage("farm-edit");
     setTool(null);
@@ -1549,6 +1758,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     if (!map || !farm) return;
     setFarmDraft(farmBoundary(farm));
     setHouseDraft(farm.houseLocation ?? farm.center);
+    setFarmEdit({ farm, plots: land.plots });
     setMode("farm-vertex");
     setTool(null);
     onCloseMenu();
@@ -1564,6 +1774,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     setPendingFarmRemoval(false);
     setFarmDraft(farmBoundary(farm));
     setHouseDraft(farm.houseLocation ?? farm.center);
+    setFarmEdit({ farm, plots: land.plots });
     setFarmVertexAction(null);
     setHouseJoystick((map as unknown as MapLibre).project(farm.center));
     setMode("farm-vertex");
@@ -1690,23 +1901,23 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   }
 
   function saveFarmBoundary() {
-    if (!farm || !farmDraft || farmDraft.length < 3) return;
-    if (farmEditCutsAreas) { setMessage(farmEditWarning); return; }
-    const world = farmDraft.map((point) => toMeters(farm, point));
-    const edgeEast = world[1][0] - world[0][0], edgeNorth = world[1][1] - world[0][1];
-    const bearing = Math.atan2(edgeNorth, edgeEast) * 180 / Math.PI;
-    const radians = -bearing * Math.PI / 180;
-    const local = world.map(([east, north]) => [east * Math.cos(radians) - north * Math.sin(radians), east * Math.sin(radians) + north * Math.cos(radians)] as Coordinate);
-    const width = Math.round(Math.max(...local.map(([east]) => east)) - Math.min(...local.map(([east]) => east)));
-    const depth = Math.round(Math.max(...local.map(([, north]) => north)) - Math.min(...local.map(([, north]) => north)));
-    const nextHouseLocation = houseDraft ?? farm.houseLocation ?? farm.center;
-    const nextFarm = { ...farm, boundary: farmDraft, width, depth, bearing };
-    const houseError = farmHousePlacementError(nextFarm, nextHouseLocation, land.plots);
+    if (!farm || !editingFarm || !farmDraft || farmDraft.length < 3) return;
+    if (farmEditInvalid) { setMessage(farmEditWarning); return; }
+    const measured = measureFarm(editingFarm, farmDraft);
+    if (!measured) { setMessage("La finca necesita al menos tres vértices."); return; }
+    const width = Math.round(measured.width), depth = Math.round(measured.depth), bearing = measured.bearing;
+    const nextHouseLocation = houseDraft ?? editingFarm.houseLocation ?? editingFarm.center;
+    const nextFarm = { ...editingFarm, boundary: farmDraft, width, depth, bearing,
+      houseBearing: (((editingFarm.houseBearing ?? editingFarm.bearing ?? 0) + bearing - (editingFarm.bearing ?? 0)) % 360 + 360) % 360 };
+    const houseError = farmHousePlacementError(nextFarm, nextHouseLocation, farmEdit?.plots ?? land.plots);
     if (houseError) { setMessage(houseError); return; }
-    const relief = map ? readFarmRelief(map as unknown as MapLibre, farm.center, width, depth, bearing) ?? (farm.relief ? { ...farm.relief, width, depth } : undefined) : farm.relief;
-    setLand((current) => ({ ...current, farms: current.farms.map((item) => item.id === farm.id ? { ...item, boundary: farmDraft, width, depth, bearing, relief, houseLocation: nextHouseLocation } : item) }));
+    const relief = map ? readFarmRelief(map as unknown as MapLibre, nextFarm.center, width, depth, bearing) : undefined;
+    setLand((current) => ({ ...current, farms: current.farms.map((item) => item.id === farm.id ? { ...nextFarm, relief, houseLocation: nextHouseLocation } : item),
+      plots: current.plots.map((plot) => farmEdit?.plots.find((item) => item.id === plot.id) ?? plot) }));
     setFarmDraft(undefined);
     setHouseDraft(undefined);
+    setFarmEdit(null);
+    setTerrainJoystick(null);
     setFarmVertexAction(null);
     setHouseJoystick(null);
     setPendingFarmRemoval(false);
@@ -1717,6 +1928,8 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   function cancelFarmEdit() {
     setFarmDraft(undefined);
     setHouseDraft(undefined);
+    setFarmEdit(null);
+    setTerrainJoystick(null);
     setFarmVertexAction(null);
     setFarmVertexPosition(null);
     setHouseJoystick(null);
@@ -1757,7 +1970,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     const bearing = native.getBearing();
     // Place the farm immediately. DEM samples are hydrated after the map finishes
     // loading; the draped GeoJSON fill already gives the user a visible boundary.
-    const farm = createFarm(point, land.farms.length, undefined, farmWidth, farmDepth, bearing);
+    const farm = createFarm(point, nextFarmNumber(land.farms) - 1, undefined, farmWidth, farmDepth, bearing);
     setLand((current) => ({ ...current, farms: [...current.farms, farm] }));
     setFarmId(farm.id);
     setSelected(undefined);
@@ -2057,12 +2270,18 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       : focusedPlot?.crop && !focusedPlot.harvested ? `Siembra de ${focusedPlot.crop}` : "Lote para siembra";
 
   return <>
-    {land.farms.length > 0 && <label className={styles.farmQuickSelect}>
+    {land.farms.length > 0 && <div ref={farmSelector} className={styles.farmQuickSelect}>
       <span>FINCAS</span>
-      <select aria-label="Seleccionar finca en el visor Land" value={farmId || land.farms[0].id} onChange={(event) => focusFarmFromSelector(event.target.value)}>
-        {land.farms.map((item, index) => <option key={item.id} value={item.id}>{`FINCA ${String(index + 1).padStart(2, "0")}`}</option>)}
-      </select>
-    </label>}
+      <button className={styles.farmSelectButton} type="button" aria-label="Seleccionar finca en el visor Land"
+        aria-expanded={farmSelectorOpen} aria-controls="land-farm-list" onClick={() => setFarmSelectorOpen((open) => !open)}>
+        {(farm ?? land.farms[0]).name.toLocaleUpperCase("es-CO")} <span aria-hidden="true">▾</span>
+      </button>
+      {farmSelectorOpen && <div id="land-farm-list" className={styles.farmSelectList} role="group" aria-label="Lista de fincas">
+        {[...land.farms].sort((left, right) => (farmNumber(left.name) ?? Infinity) - (farmNumber(right.name) ?? Infinity))
+          .map((item) => <button key={item.id} type="button" aria-current={item.id === (farmId || land.farms[0].id) ? "true" : undefined}
+            onClick={() => focusFarmFromSelector(item.id)}>{item.name.toLocaleUpperCase("es-CO")}</button>)}
+      </div>}
+    </div>}
     {focusedAsset && <section className={styles.mapFocusBar} aria-label="Elemento en primer plano en el mapa">
       <strong>{focusedAsset.title}</strong>
       <button type="button" onClick={closeMapFocus}>Volver a la vista</button>
@@ -2153,22 +2372,27 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         </div>}
       </div>
     </section>}
-    {mode === "farm-vertex" && farm && farmDraft && <section className={styles.mapEditOverlay} aria-label="Editar finca en el mapa">
-      <div className={styles.farmEditToolbar}>
-        <span className={farmEditCutsAreas || pendingFarmRemoval ? styles.editToolbarWarning : undefined} role={farmEditCutsAreas || pendingFarmRemoval ? "alert" : undefined}>{pendingFarmRemoval ? "Pulsa de nuevo la papelera para eliminar esta finca y sus lotes." : farmEditCutsAreas ? farmEditWarning : "Arrastra los vértices o la casa directamente en el mapa. Toca los vértices para editar el polígono."}</span>
+    {farmTransformVisible && farm && farmDraft && <section className={styles.mapEditOverlay} aria-label="Mover o girar finca en el mapa">
+      {mode === "farm-vertex" && <div className={styles.farmEditToolbar}>
+        <span className={farmEditInvalid || pendingFarmRemoval ? styles.editToolbarWarning : undefined} role={farmEditInvalid || pendingFarmRemoval ? "alert" : undefined}>{pendingFarmRemoval ? "Pulsa de nuevo la papelera para eliminar esta finca y sus lotes." : farmEditInvalid ? farmEditWarning : "Usa las burbujas para mover o girar la casa o el terreno. El terreno arrastra todo lo que contiene."}</span>
         <div className={styles.editToolbarActions}>
-          <button className={styles.editSaveButton} type="button" disabled={farmEditCutsAreas} onClick={saveFarmBoundary}>Guardar finca</button>
+          <button className={styles.editSaveButton} type="button" onClick={saveFarmBoundary}>Guardar finca</button>
           <div className={styles.editCancelGroup}>
             <button type="button" onClick={cancelFarmEdit}>Cancelar</button>
             <button className={styles.editDeleteButton} type="button" onClick={() => pendingFarmRemoval ? deleteFarm() : setPendingFarmRemoval(true)} aria-label={pendingFarmRemoval ? "Confirmar eliminación de finca" : "Eliminar finca"} title={pendingFarmRemoval ? "Confirmar eliminación de finca" : "Eliminar finca"}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M7 5V3h6v2m-8 0 1 12h8l1-12M8 8v6m4-6v6" /></svg></button>
           </div>
         </div>
-      </div>
-      {farmVertexAction !== null && farmVertexPosition && <div className={styles.vertexActionBubble} style={{ left: farmVertexPosition.x, top: farmVertexPosition.y }}>
+      </div>}
+      {mode === "farm-vertex" && farmVertexAction !== null && farmVertexPosition && <div className={styles.vertexActionBubble} style={{ left: farmVertexPosition.x, top: farmVertexPosition.y }}>
         <button type="button" onClick={addFarmVertex}>Añadir vértice</button>
         <button type="button" onClick={deleteFarmVertex}>Eliminar vértice</button>
       </div>}
-      {houseJoystick && <div className={styles.houseJoystick} style={{ left: houseJoystick.x, top: houseJoystick.y }} aria-hidden="true"><FourWayMoveIcon /></div>}
+      {terrainJoystick && <FarmTransformControl label="terreno" position={terrainJoystick}
+        onStart={(action, event) => startTransform("farm", action, event)} onMove={moveTransform} onEnd={endTransform}
+        onKeyDown={(action, event) => keyboardTransform("farm", action, event)} />}
+      {houseJoystick && <FarmTransformControl label="casa" position={houseJoystick}
+        onStart={(action, event) => startTransform("house", action, event)} onMove={moveTransform} onEnd={endTransform}
+        onKeyDown={(action, event) => keyboardTransform("house", action, event)} />}
     </section>}
     {mode === "vertex" && (selected || selectedAnimal) && draft && <section className={styles.mapEditOverlay} aria-label={selectedAnimal ? "Editar área de animales en el mapa" : "Editar lote en el mapa"}>
       <div className={`${styles.farmEditToolbar} ${styles.lotEditToolbar}`}>
@@ -2306,6 +2530,8 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         {!confirmFarmDelete
           ? <LandAction model="cancelar-accion" disabled={!farm} onClick={() => setConfirmFarmDelete(true)}>Eliminar finca</LandAction>
           : <div className={styles.group}><LandAction model="guardar-vertices" onClick={deleteFarm}>Confirmar eliminación</LandAction><LandAction model="cancelar-accion" onClick={() => setConfirmFarmDelete(false)}>Conservar finca</LandAction></div>}
+        {land.farms.some((item) => farmNumber(item.name) === 9) &&
+          <button className={styles.farmResetButton} type="button" onClick={resetFarmsExceptNine}>Conservar solo Finca 09</button>}
       </>}
       {tool === "farm" && submenuPage === "farm-upgrades" && <>
         <label className={styles.inlineField}><span>Finca</span><select value={farmId} onChange={(event) => selectFarmForOperations(event.target.value)}>

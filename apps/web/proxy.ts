@@ -12,7 +12,12 @@ export function proxy(request: NextRequest) {
     url.pathname = "/explore";
     return NextResponse.rewrite(url);
   }
+  if (path === "/land") {
+    const url = request.nextUrl.clone();
+    url.pathname = "/Land";
+    return NextResponse.redirect(url, 308);
+  }
   return NextResponse.next();
 }
 
-export const config = { matcher: ["/explore", "/Explorer", "/Explore"] };
+export const config = { matcher: ["/explore", "/Explorer", "/Explore", "/land", "/Land"] };
