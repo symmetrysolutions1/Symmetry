@@ -1,12 +1,14 @@
 // Rebuild the original, meter-scale Symmetry Land models with Node from the repository root.
 import { readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { buildLandOperations } from "./land-operation-models.mjs";
 
 const output = new URL("../apps/web/public/land/models/", import.meta.url);
 const palette = {
-  house: [41, 89, 145], stable: [42, 65, 91], pig: [37, 98, 115], chicken: [81, 132, 173],
+  house: [106, 180, 225], stable: [79, 145, 191], pig: [65, 151, 174], chicken: [132, 194, 222],
   timber: [99, 70, 43], trim: [179, 158, 121], frame: [36, 54, 67],
   roof: [37, 48, 60], seam: [58, 73, 88], stone: [123, 115, 99],
+  houseRoof: [162, 83, 43], houseRoofSeam: [187, 107, 61],
   window: [240, 183, 91], dark: [28, 37, 44], grass: [92, 112, 55],
   soil: [103, 67, 43], dirt: [165, 133, 88], gold: [218, 157, 53],
   foliage: [61, 102, 46], water: [46, 118, 135],
@@ -53,7 +55,7 @@ function box(target, x, y, z, width, height, depth, color) {
   quad(target, a, b, c, d, color);
 }
 
-function roof(target, width, depth, eave, profile, color) {
+function roof(target, width, depth, eave, profile, color, seam = palette.seam) {
   const length = depth / 2;
   const coordinates = profile.map(([x, rise]) => [x * width / 2, eave + rise]);
   for (let index = 1; index < coordinates.length; index++) {
@@ -64,7 +66,7 @@ function roof(target, width, depth, eave, profile, color) {
       quad(target, [x, y, z], [x, y, end], [nextX, nextY, end], [nextX, nextY, z], shade(color, .89 + .23 * noise(panel)));
       if (panel > 0) {
         quad(target, [x, y + .064, z], [x, y + .064, z + .056], [nextX, nextY + .064, z + .056],
-          [nextX, nextY + .064, z], palette.seam);
+          [nextX, nextY + .064, z], seam);
       }
     }
     for (const side of [-1, 1]) {
@@ -73,7 +75,7 @@ function roof(target, width, depth, eave, profile, color) {
     }
   }
   const ridge = coordinates.find(([x]) => x === 0);
-  if (ridge) box(target, 0, ridge[1] - .025, 0, .19, .14, depth + .06, palette.seam);
+  if (ridge) box(target, 0, ridge[1] - .025, 0, .19, .14, depth + .06, seam);
 }
 
 function woodSiding(target, width, depth, eave, wall) {
@@ -133,7 +135,9 @@ function building(name, width, depth, eave, rise, wall, style = "gable") {
     quad(result, ...[b, a, d, c].map(([px, py]) => [px, py, -front]), wall);
   }
   woodSiding(result, width, depth, eave, wall);
-  roof(result, width + .85, depth + .9, eave, profile, palette.roof);
+  const roofColor = style === "barn" ? palette.houseRoof : palette.roof;
+  const roofSeam = style === "barn" ? palette.houseRoofSeam : palette.seam;
+  roof(result, width + .85, depth + .9, eave, profile, roofColor, roofSeam);
   const doorWidth = width * (style === "stable" ? .36 : .28);
   box(result, 0, .45, front + .06, doorWidth, eave * .61, .14, palette.trim);
   box(result, 0, .46, front + .15, doorWidth * .84, eave * .54, .12, style === "stable" ? palette.dark : shade(wall, .61));
@@ -180,7 +184,7 @@ function building(name, width, depth, eave, rise, wall, style = "gable") {
       }
     }
     quad(result, [-width * .28, eave * .69, front], [-width * .28, eave * .6, front + 2.9],
-      [width * .28, eave * .6, front + 2.9], [width * .28, eave * .69, front], palette.roof);
+      [width * .28, eave * .6, front + 2.9], [width * .28, eave * .69, front], roofColor);
   }
   return result;
 }
@@ -362,7 +366,7 @@ function shelter(name, width, depth, color, height, style) {
   return [yard, building(name, width * .53, depth * .38, height, height * .52, color, style)];
 }
 
-const house = building("Casa de madera azul añil", 13, 10, 5.4, 3.45, palette.house, "barn");
+const house = building("Casa de madera azul celeste", 13, 10, 5.4, 3.45, palette.house, "barn");
 const pig = shelter("Corral de cerdos azul petróleo", 20, 25, palette.pig, 3.3);
 const chicken = shelter("Gallinero azul claro", 20, 20, palette.chicken, 2.65);
 const stable = shelter("Establo azul pizarra", 30, 50, palette.stable, 4.1, "stable");
@@ -486,6 +490,62 @@ function glb(models) {
   return Buffer.concat([header, body, bin, ...chunks]);
 }
 
+function dockSeedling() {
+  const model = mesh("Planta sembrada en primer plano");
+  const pointOnSoil = (index, radius, height) => {
+    const angle = index * Math.PI / 6;
+    const variation = .89 + noise(index % 12) * .18;
+    return [Math.cos(angle) * radius * variation, height, Math.sin(angle) * radius * variation];
+  };
+  for (let i = 0; i < 12; i++) {
+    const lowA = pointOnSoil(i, .96, .02), lowB = pointOnSoil(i + 1, .96, .02);
+    const highA = pointOnSoil(i, .64, .32), highB = pointOnSoil(i + 1, .64, .32);
+    quad(model, lowA, highA, highB, lowB, shade(palette.soil, .86 + noise(i) * .24));
+    triangle(model, [0, .42, 0], highB, highA, shade(palette.soil, 1.04 + noise(i) * .24));
+  }
+
+  const stem = [[0, .32, 0], [.02, 1.2, -.04], [.12, 2.13, -.06], [.16, 2.77, 0]];
+  const stemPoint = (node, index) => {
+    const [x, y, z] = stem[node];
+    const angle = index * Math.PI / 3;
+    const radius = .083 - node * .017;
+    return [x + Math.cos(angle) * radius, y, z + Math.sin(angle) * radius];
+  };
+  for (let level = 1; level < stem.length; level++) {
+    for (let i = 0; i < 6; i++) {
+      quad(model, stemPoint(level - 1, i), stemPoint(level, i), stemPoint(level, i + 1),
+        stemPoint(level - 1, i + 1), [101, 144, 61]);
+    }
+  }
+
+  const leaves = [
+    { node: 1, angle: 2.86, span: 1.50, lift: .57, width: .37, color: [76, 132, 53] },
+    { node: 1, angle: -.21, span: 1.38, lift: .38, width: .38, color: [102, 157, 62] },
+    { node: 2, angle: 1.89, span: 1.18, lift: .50, width: .32, color: [96, 147, 55] },
+    { node: 2, angle: -.62, span: 1.25, lift: .62, width: .32, color: [124, 173, 65] },
+    { node: 3, angle: 2.6, span: .69, lift: .57, width: .21, color: [139, 184, 72] },
+  ];
+  for (const { node, angle, span, lift, width, color } of leaves) {
+    const [x, y, z] = stem[node];
+    const cosine = Math.cos(angle), sine = Math.sin(angle);
+    const section = (t) => {
+      const across = width * Math.pow(Math.sin(Math.PI * t), 1.1);
+      const center = [x + cosine * t * span, y + lift * t + .32 * Math.sin(Math.PI * t), z + sine * t * span];
+      return [
+        [center[0] + sine * across, center[1] - across * .40, center[2] - cosine * across],
+        center,
+        [center[0] - sine * across, center[1] - across * .33, center[2] + cosine * across],
+      ];
+    };
+    for (let i = 0; i < 9; i++) {
+      const a = section(i / 9), b = section((i + 1) / 9);
+      quad(model, a[0], a[1], b[1], b[0], shade(color, .92 + noise(i) * .14));
+      quad(model, a[1], a[2], b[2], b[1], shade(color, .77 + noise(i + 7) * .13));
+    }
+  }
+  return model;
+}
+
 const animalFarm = mesh("Granja de animales");
 box(animalFarm, 0, -.45, 0, 24, .45, 22, palette.grass);
 fence(animalFarm, 0, 0, 23, 21, 3.5);
@@ -504,3 +564,6 @@ for (const [name, geometry] of Object.entries(models)) {
 }
 const catalog = Object.keys(models).sort();
 await writeFile(new URL("catalog.json", output), JSON.stringify(catalog, null, 2) + "\n");
+// Optional source for rendering the dock thumbnail outside the public model catalog.
+const dockModelPath = process.argv[2];
+if (dockModelPath) await writeFile(resolve(dockModelPath), glb([dockSeedling()]));
