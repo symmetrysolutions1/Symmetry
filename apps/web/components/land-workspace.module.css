@@ -101,8 +101,6 @@
   display: block;
   pointer-events: none;
 }
-.dock button:first-child img { transform: scale(2.4933); }
-
 .journeyVisual {
   position: relative;
   display: grid;
@@ -114,17 +112,16 @@
   border-radius: 12px;
   background: radial-gradient(ellipse at 50% 72%, #24363a 0, #172328 56%, #11181c 100%);
   perspective: 620px;
+  text-decoration: none;
 }
 
-.journeyGraphic { width: min(100%, 360px); height: 136px; overflow: visible; transform-style: preserve-3d; }
-.journeyShadow { fill: #071012; opacity: .7; }
+.journeyVisual:hover, .journeyVisual:focus-visible { border-color: #8deaff; }
+.journeyGraphic { width: min(100%, 360px); height: 136px; object-fit: contain; }
 .journeyVisual > strong, .journeyVisual > small { position: absolute; z-index: 1; left: 10px; padding: 3px 6px; border-radius: 4px; background: #0a1116d9; font: 700 9px/1.2 var(--telemetry, monospace); letter-spacing: .08em; }
 .journeyVisual > strong { top: 8px; color: #8deaff; }
 .journeyVisual > small { right: 10px; bottom: 8px; left: auto; color: #d8e5dc; text-transform: uppercase; }
 .truckMotion { transform-origin: 50% 50%; animation: logisticsDrive 5s ease-in-out infinite; }
 .shipMotion { transform-origin: 50% 58%; animation: cargoSail 4.5s ease-in-out infinite; }
-.crateMotion { transform-origin: 50% 75%; animation: cargoLift 3s ease-in-out infinite; }
-.journeyWave { animation: waveTravel 2.2s linear infinite; stroke-dasharray: 13 8; }
 .journeyProgress { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; margin: 12px 0; padding: 0; list-style: none; }
 .journeyProgress li { display: grid; min-width: 0; justify-items: center; gap: 4px; color: #758289; text-align: center; }
 .journeyProgress li > span { display: grid; width: 18px; height: 18px; place-items: center; border: 1px solid #536168; border-radius: 50%; font: 9px var(--telemetry, monospace); }
@@ -136,14 +133,11 @@
 
 @keyframes logisticsDrive { 0%, 100% { transform: translateX(-8px) rotateY(-7deg); } 50% { transform: translateX(8px) rotateY(7deg); } }
 @keyframes cargoSail { 0%, 100% { transform: translateY(2px) rotateZ(-1.3deg) rotateY(-4deg); } 50% { transform: translateY(-4px) rotateZ(1deg) rotateY(4deg); } }
-@keyframes cargoLift { 0%, 100% { transform: translateY(2px) rotateY(-4deg); } 50% { transform: translateY(-5px) rotateY(4deg); } }
-@keyframes waveTravel { to { stroke-dashoffset: -42; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .truckMotion, .shipMotion, .crateMotion, .journeyWave { animation: none; }
+  .truckMotion, .shipMotion { animation: none; }
 }
 .dock button:nth-child(2) img { transform: scale(1.14); }
-.dock button:nth-child(3) img { transform: translateY(-3%) scale(2.22); }
 .dock button:nth-child(4) img { transform: scale(1.1); }
 .dock button:hover span { background: rgba(24, 34, 40, .66); border-color: var(--tool-color); }
 .dock button[aria-expanded="true"] span { border-color: var(--tool-color); box-shadow: 0 0 0 2px var(--tool-color); }

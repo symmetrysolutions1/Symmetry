@@ -1,442 +1,5 @@
 // Renders the uncompressed GLB assets bundled with Explore. The assets use identity node transforms.
 const catalog = {
-  ...{
-  "granja": {"view":[-0.83,0.54,0.38],"bounds":{"min":[-50,-4,-50],"max":[50,11.645284086951088,50]},"directory":"/land/models/"},
-  "planta-sembrada": {
-    "view": [
-      -0.41,
-      0.93,
-      0.43
-    ],
-    "bounds": {
-      "min": [
-        -2,
-        -0.38,
-        -1.25
-      ],
-      "max": [
-        2,
-        1.4009214708393856,
-        1.25
-      ]
-    },
-    "directory": "/land/models/"
-  },
-  "billetera": {
-    "view": [
-      0.41,
-      0.95,
-      0.63
-    ],
-    "bounds": {
-      "min": [
-        -1.525,
-        0,
-        -1.33
-      ],
-      "max": [
-        1.71,
-        1,
-        1.72
-      ]
-    },
-    "directory": "/land/models/"
-  },
-  "fincas-y-lotes": {
-    "view": [
-      0.48,
-      0.91,
-      0.71
-    ],
-    "bounds": {
-      "min": [
-        -1.625,
-        -0.38,
-        -1.22
-      ],
-      "max": [
-        1.625,
-        1.482,
-        1.22
-      ]
-    },
-    "directory": "/land/models/"
-  },
-  "agenda-de-notas": {
-    "view": [
-      0.39,
-      0.88,
-      0.87
-    ],
-    "bounds": {
-      "min": [
-        -1.3639999999999999,
-        0,
-        -1.495
-      ],
-      "max": [
-        1.885206791920747,
-        0.544,
-        1.495
-      ]
-    },
-    "directory": "/land/models/"
-  },
-  "exportar-mercados": {
-    "view": [
-      0.53,
-      0.93,
-      0.48
-    ],
-    "bounds": {
-      "min": [
-        -1.48,
-        0,
-        -0.97
-      ],
-      "max": [
-        1.48,
-        2.433951417003717,
-        0.97
-      ]
-    },
-    "directory": "/land/models/"
-  }
-},
-  ...{
-  "insertar-finca": {"view":[0.58,0.9,0.72],"bounds":{"min":[-10.372,-0.32,-9],"max":[9.65,11.645284086951088,9]},"directory":"/land/models/"},
-  "mejoras-innovaciones": {
-    "view": [
-      0.58,
-      0.9,
-      0.72
-    ],
-    "bounds": {
-      "min": [
-        -1.4,
-        -0.32,
-        -1.05
-      ],
-      "max": [
-        1.4,
-        0.96,
-        1.05
-      ]
-    },
-    "directory": "/land/models/"
-  },
-  "granja-animales": {"view":[0.58,0.9,0.72],"bounds":{"min":[-9.5,-0.32,-9],"max":[9.5,2.835,9]},"directory":"/land/models/"},
-  "ajustar-vertices": {
-    "view": [
-      0.58,
-      0.9,
-      0.72
-    ],
-    "bounds": {
-      "min": [
-        -1.41,
-        -0.32,
-        -1.11
-      ],
-      "max": [
-        1.41,
-        0.68,
-        1.11
-      ]
-    },
-    "directory": "/land/models/"
-  },
-  "seleccionar-lote": {
-    "view": [
-      0.58,
-      0.9,
-      0.72
-    ],
-    "bounds": {
-      "min": [
-        -1.4,
-        -0.32,
-        -1.05
-      ],
-      "max": [
-        1.4,
-        0.35176304724358143,
-        1.2398926032253863
-      ]
-    },
-    "directory": "/land/models/"
-  },
-  "definir-tamano": {
-    "view": [
-      0.58,
-      0.9,
-      0.72
-    ],
-    "bounds": {
-      "min": [
-        -1.575,
-        0,
-        -0.6
-      ],
-      "max": [
-        1.575,
-        0.266,
-        0.66
-      ]
-    },
-    "directory": "/land/models/"
-  },
-  "ampliar-lote": {
-    "view": [
-      0.58,
-      0.9,
-      0.72
-    ],
-    "bounds": {
-      "min": [
-        -1.62,
-        -0.32,
-        -1.05
-      ],
-      "max": [
-        1.62,
-        0.54,
-        1.05
-      ]
-    },
-    "directory": "/land/models/"
-  },
-  "guardar-vertices": {
-    "view": [
-      0.58,
-      0.9,
-      0.72
-    ],
-    "bounds": {
-      "min": [
-        -1.05,
-        -0.32,
-        -0.93
-      ],
-      "max": [
-        1.05,
-        0.4893714993739427,
-        0.93
-      ]
-    },
-    "directory": "/land/models/"
-  },
-  "cancelar-accion": {
-    "view": [
-      0.58,
-      0.9,
-      0.72
-    ],
-    "bounds": {
-      "min": [
-        -1.06,
-        0,
-        -1.06
-      ],
-      "max": [
-        1.06,
-        0.4221690426072246,
-        1.06
-      ]
-    },
-    "directory": "/land/models/"
-  },
-  "nueva-siembra": {
-    "view": [
-      0.58,
-      0.9,
-      0.72
-    ],
-    "bounds": {
-      "min": [
-        -2,
-        -0.38,
-        -1.25
-      ],
-      "max": [
-        2,
-        1.4009214708393856,
-        1.25
-      ]
-    },
-    "directory": "/land/models/"
-  },
-  "cosechar-siembra": {
-    "view": [
-      0.58,
-      0.9,
-      0.72
-    ],
-    "bounds": {
-      "min": [
-        -1.48,
-        0,
-        -0.97
-      ],
-      "max": [
-        1.48,
-        1.5048955903606462,
-        0.97
-      ]
-    },
-    "directory": "/land/models/"
-  },
-  "fertilizar": {
-    "view": [
-      0.58,
-      0.9,
-      0.72
-    ],
-    "bounds": {
-      "min": [
-        -1.245,
-        0,
-        -0.805
-      ],
-      "max": [
-        1.3068200197955593,
-        1.35,
-        1.3958119088411332
-      ]
-    },
-    "directory": "/land/models/"
-  },
-  "revisar-cosecha": {
-    "view": [
-      0.58,
-      0.9,
-      0.72
-    ],
-    "bounds": {
-      "min": [
-        -1.245,
-        0,
-        -0.955
-      ],
-      "max": [
-        1.245,
-        1.13,
-        0.9924999999999999
-      ]
-    },
-    "directory": "/land/models/"
-  }
-},
-  ...{
-  "anadir-lote": {
-    "view": [
-      0.58,
-      0.9,
-      0.72
-    ],
-    "bounds": {
-      "min": [
-        -1.625,
-        -0.32,
-        -1.175
-      ],
-      "max": [
-        1.625,
-        0.49,
-        1.175
-      ]
-    },
-    "directory": "/land/models/"
-  }
-},
-  ...{
-  "casa-finca": {
-    "view": [
-      -0.83,
-      0.54,
-      0.38
-    ],
-    "bounds": {
-      "min": [
-        -9.372,
-        0,
-        -9
-      ],
-      "max": [
-        11.3,
-        25.1,
-        7.490308465561131
-      ]
-    },
-    "directory": "/land/models/"
-  }
-},
-  ...{
-  "corral-cerdos": {
-    "view": [
-      0.58,
-      0.9,
-      0.72
-    ],
-    "bounds": {
-      "min": [
-        -4.12,
-        0,
-        -3.12
-      ],
-      "max": [
-        4.12,
-        2.24,
-        3.12
-      ]
-    },
-    "directory": "/land/models/"
-  }
-},
-  ...{
-  "gallinero": {
-    "view": [
-      0.58,
-      0.9,
-      0.72
-    ],
-    "bounds": {
-      "min": [
-        -4.12,
-        0,
-        -3.12
-      ],
-      "max": [
-        4.12,
-        2.46,
-        3.12
-      ]
-    },
-    "directory": "/land/models/"
-  }
-},
-  ...{
-  "establo-res": {
-    "view": [
-      0.58,
-      0.9,
-      0.72
-    ],
-    "bounds": {
-      "min": [
-        -4.12,
-        0,
-        -3.12
-      ],
-      "max": [
-        4.12,
-        3.98,
-        3.12
-      ]
-    },
-    "directory": "/land/models/"
-  }
-},
   "noaa-20": {
     "view": [
       0.49,
@@ -608,12 +171,7 @@ const catalog = {
       ]
     }
   },
-  "almacenamiento": {
-    "view": [0.58, 0.9, 0.72],
-    "bounds": {"min": [-1.72, -0.12, -1.2], "max": [1.72, 2.5, 1.2]},
-    "directory": "/land/models/",
-    "poster": "/land/models/almacenamiento.svg"
-  }
+
 };
 
 const $=id=>document.getElementById(id);
@@ -684,10 +242,16 @@ function parse(bytes){
 }
 function upload(bytes){
   const {json,bin}=parse(bytes);
+  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
   for(const mesh of meshes)gl.deleteVertexArray(mesh.vao);
   for(const b of buffers)gl.deleteBuffer(b);
   buffers=[];
   meshes=json.meshes.flatMap(mesh=>mesh.primitives.map(p=>{
+    const position=json.accessors[p.attributes.POSITION];
+    if(position.min&&position.max)for(let axis=0;axis<3;axis++){
+      min[axis]=Math.min(min[axis],position.min[axis]);
+      max[axis]=Math.max(max[axis],position.max[axis]);
+    }
     const vao=gl.createVertexArray();gl.bindVertexArray(vao);
     function uploadAccessor(i,target){
       const a=json.accessors[i],v=json.bufferViews[a.bufferView],b=gl.createBuffer();
@@ -705,67 +269,7 @@ function upload(bytes){
     return {vao,index,mat:json.materials[p.material].pbrMetallicRoughness};
   }));
   gl.bindVertexArray(null);
-}
-function uploadExtraMesh(positions,normals,colors,metallicFactor,roughnessFactor){
-  const vao=gl.createVertexArray();gl.bindVertexArray(vao);
-  for(const [name,values,size] of [['p',positions,3],['n',normals,3],['color',colors,4]]){
-    const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(values),gl.STATIC_DRAW);buffers.push(buffer);
-    const location=program.attrib[name];gl.enableVertexAttribArray(location);
-    gl.vertexAttribPointer(location,size,gl.FLOAT,false,0,0);
-  }
-  meshes.push({vao,vertices:positions.length/3,mat:{baseColorFactor:[1,1,1],metallicFactor,roughnessFactor}});
-  gl.bindVertexArray(null);
-}
-function addHouseFacade(){
-  const positions=[],normals=[],colors=[];
-  const triangle=(a,b,c,color)=>{
-    const u=b.map((value,index)=>value-a[index]),v=c.map((value,index)=>value-a[index]);
-    const n=norm(cross(u,v));
-    for(const point of [a,b,c]){positions.push(...point);normals.push(...n);colors.push(...color,1);}
-  };
-  const rectangle=(left,right,bottom,top,z,color)=>{
-    const a=[left,bottom,z],b=[right,bottom,z],c=[right,top,z],d=[left,top,z];
-    triangle(a,b,c,color);triangle(a,c,d,color);
-  };
-  const wall=[.17,.58,.9],frame=[.08,.17,.22],glass=[.08,.27,.37];
-  rectangle(-8.58,-1.92,2.78,5.7,6.85,wall);
-  rectangle(1.92,8.58,2.78,5.7,6.85,wall);
-  for(const x of [-6.3,-2.1,2.1,6.3]){
-    rectangle(x-.83,x+.83,6.13,7.29,6.88,frame);
-    rectangle(x-.61,x+.61,6.32,7.08,6.91,glass);
-    rectangle(x-.035,x+.035,6.32,7.08,6.94,frame);
-  }
-  uploadExtraMesh(positions,normals,colors,0,.9);
-}
-function addHouseSilo(){
-  const positions=[],normals=[],colors=[];
-  const triangle=(a,b,c,color)=>{
-    const u=b.map((value,index)=>value-a[index]),v=c.map((value,index)=>value-a[index]);
-    const n=norm(cross(u,v));
-    for(const point of [a,b,c]){positions.push(...point);normals.push(...n);colors.push(...color,1);}
-  };
-  const x=8,z=-5.7,sides=20,scale=2;
-  const ring=(radius,height,angle)=>[x+Math.cos(angle)*radius*scale,height*scale,z+Math.sin(angle)*radius*scale];
-  const bands=[
-    [.15,10.8,1.55,1.55,[.48,.56,.59]],
-    [2.45,2.58,1.61,1.61,[.31,.38,.41]],
-    [5.35,5.48,1.61,1.61,[.31,.38,.41]],
-    [8.25,8.38,1.61,1.61,[.31,.38,.41]],
-    [10.78,10.98,1.65,1.65,[.33,.41,.44]],
-    [10.98,11.22,1.65,1.56,[.54,.62,.65]],
-    [11.22,11.84,1.56,1.2,[.54,.62,.65]],
-    [11.84,12.35,1.2,.6,[.54,.62,.65]],
-    [12.35,12.55,.6,.08,[.54,.62,.65]],
-  ];
-  for(const [bottom,top,lower,upper,base] of bands)for(let index=0;index<sides;index++){
-    const start=index*Math.PI*2/sides,end=(index+1)*Math.PI*2/sides;
-    const tint=index%5===0?1.12:index%3===0?.91:1;
-    const color=base.map(value=>value*tint);
-    const a=ring(lower,bottom,start),b=ring(lower,bottom,end),c=ring(upper,top,end),d=ring(upper,top,start);
-    triangle(a,c,b,color);triangle(a,d,c,color);
-  }
-  uploadExtraMesh(positions,normals,colors,.65,.42);
+  return {min,max};
 }
 function reset(){
   const [x,y,z]=norm(model.view);
@@ -827,23 +331,38 @@ function listeners(){
 
 async function loadModel() {
   const slug = new URLSearchParams(location.search).get('modelo');
-  if (!Object.hasOwn(catalog, slug)) {
+  if (!slug) {
     $('message').textContent = 'Selecciona un modelo en Explore.';
     return;
   }
-  model = catalog[slug];
+  if (Object.hasOwn(catalog, slug)) {
+    model = catalog[slug];
+  } else {
+    let landModels;
+    try {
+      const response = await fetch('/land/models/catalog.json');
+      if (response.ok) landModels = await response.json();
+    } catch {
+      // The catalog is unavailable while this request is offline.
+    }
+    if (!Array.isArray(landModels) || !landModels.includes(slug)) {
+      $('message').textContent = 'Modelo no disponible. Abre una maqueta desde Explore.';
+      return;
+    }
+    model = { view: [0.66, 1, 0.59], directory: '/land/models/' };
+  }
   const assetPath = (model.directory ?? './') + slug;
-  $('poster').src = model.poster ?? assetPath + '.png';
+  $('poster').src = assetPath + '.png';
   $('poster').hidden = false;
   try {
     if (!gl) throw new Error('WebGL 2 no disponible');
     program = makeProgram();
     const response = await fetch(assetPath + '.glb');
     if (!response.ok) throw new Error('No se pudo cargar el modelo');
-    upload(new Uint8Array(await response.arrayBuffer()));
-    if(slug==='casa-finca'){addHouseFacade();addHouseSilo();}
-    center = model.bounds.min.map((v,k) => (v + model.bounds.max[k]) / 2);
-    radius = Math.hypot(...model.bounds.max.map((v,k) => (v - model.bounds.min[k]) / 2));
+    const geometryBounds = upload(new Uint8Array(await response.arrayBuffer()));
+    const bounds = model.bounds ?? geometryBounds;
+    center = bounds.min.map((v,k) => (v + bounds.max[k]) / 2);
+    radius = Math.hypot(...bounds.max.map((v,k) => (v - bounds.min[k]) / 2));
     canvas.hidden = false;
     listeners();
     reset();
