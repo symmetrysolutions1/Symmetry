@@ -39,7 +39,7 @@ type MapAction = "upgrades" | "animals" | "plant" | "harvest" | "fertilizer";
 type FocusedAsset = { kind: "farm" | "house" | "animal" | "plot"; id: string; farmId: string; title: string; center: Coordinate; points: Coordinate[] };
 type AnimalBuildOption = Omit<LivestockBuild, "width" | "depth"> & { width: number; depth: number };
 type Panel = (typeof panels)[number];
-const panelModels: Record<(typeof panels)[number], string> = {
+const panelModels: Record<Panel, string> = {
   Billetera: "billetera",
   "Fincas y lotes": "fincas-y-lotes",
   "Agenda de notas": "agenda-de-notas",
@@ -47,21 +47,14 @@ const panelModels: Record<(typeof panels)[number], string> = {
   "Costos operativos": "costos-operativos",
   Almacenamiento: "almacenamiento",
 };
-const panelImages: Record<Panel, string> = {
-  Billetera: "billetera.png",
-  "Fincas y lotes": "fincas-y-lotes.png",
-  "Agenda de notas": "agenda-de-notas.png",
-  "Exportar mercados": "exportar-mercados.png",
-  "Costos operativos": "costos-operativos.png",
-  Almacenamiento: "almacenamiento.svg",
-};
 const landModels = {
-  farm: { image: "granja-damero.svg", width: 400, height: 250 },
+  farm: { image: "granja.png", width: 400, height: 250 },
   lot: { image: "lote-listo.png", width: 400, height: 250 },
   plant: { image: "planta-sembrada.png", width: 400, height: 250 },
-  resources: { image: "recursos.svg", width: 400, height: 250 },
+  resources: { image: "recursos.png", width: 400, height: 250 },
 } as const;
 type LandTool = keyof typeof landModels;
+const improvementModels = { water: "mejora-agua", solar: "mejora-solar", pen: "mejora-corral" } as const;
 const costs = { lot: 8000, plant: 12000, harvest: 6500 };
 const animalEconomy: Record<LivestockBuild["id"], { feed: number; sale: number; product: string }> = {
   chickens: { feed: 12000, sale: 26000, product: "huevos" },
@@ -93,44 +86,24 @@ function exportStageIndex(stage: ExportStage) {
   return exportJourney.findIndex((item) => item.id === stage);
 }
 
+const journeyModels: Record<ExportStage, string> = {
+  bodega: "almacenamiento",
+  logistica: "exportacion-camion",
+  puerto: "exportacion-puerto",
+  mar: "exportar-mercados",
+  exportado: "exportacion-entrega",
+};
+
 function JourneyModel({ stage, crop }: { stage: ExportStage; crop: string }) {
-  const vehicle = stage === "logistica" || stage === "puerto" ? "truck" : stage === "mar" || stage === "exportado" ? "ship" : "crates";
+  const model = journeyModels[stage];
   const label = exportJourney[exportStageIndex(stage)]?.status ?? "EN BODEGA";
-  return <div className={`${styles.journeyVisual} ${styles[`journeyVisual${vehicle}`]}`} aria-label={`${crop}: ${label.toLowerCase()}`}>
-    <svg className={styles.journeyGraphic} viewBox="0 0 300 142" role="img" aria-hidden="true">
-      <ellipse className={styles.journeyShadow} cx="151" cy="119" rx="112" ry="12" />
-      {vehicle === "truck" && <g className={styles.truckMotion}>
-        <path d="M42 44 66 26h111l15 18v49H42z" fill="#345b64" stroke="#9de9ed" strokeWidth="2" />
-        <path d="m66 26 11-11h110l-15 11z" fill="#70a4a5" stroke="#b9f0eb" strokeWidth="1.5" />
-        <path d="M42 44h150v49H42z" fill="#487d7f" stroke="#a9e8e5" strokeWidth="1.5" />
-        <path d="M192 53h42l24 24v16h-66z" fill="#c46f43" stroke="#ffd2a6" strokeWidth="2" />
-        <path d="m197 56 31 1 17 18h-48z" fill="#aee6ec" stroke="#e4fbfa" strokeWidth="1.5" />
-        <path d="M52 39h129v7H52zm0 48h133v7H52z" fill="#d7a765" opacity=".9" />
-        <circle cx="85" cy="99" r="13" fill="#182026" stroke="#a8c8c5" strokeWidth="3" /><circle cx="85" cy="99" r="4" fill="#b3c9c4" />
-        <circle cx="222" cy="99" r="13" fill="#182026" stroke="#a8c8c5" strokeWidth="3" /><circle cx="222" cy="99" r="4" fill="#b3c9c4" />
-      </g>}
-      {vehicle === "ship" && <g className={styles.shipMotion}>
-        <path d="M32 77h232l-26 35H65z" fill="#294953" stroke="#a4e7e7" strokeWidth="2" />
-        <path d="M43 72h208v8H43z" fill="#db8b51" />
-        <path d="M66 45h48v27H66zm53-12h48v39h-48zm53 10h48v29h-48z" fill="#cb7546" stroke="#f4c18d" strokeWidth="1.5" />
-        <path d="M68 45h48v6H68zm53-12h48v6h-48zm53 10h48v6h-48z" fill="#f4b46d" />
-        <path d="M223 54h27v18h-27z" fill="#b8e4e8" stroke="#e7f7f4" strokeWidth="1.5" />
-        <path className={styles.journeyWave} d="M25 120q17-8 34 0t34 0 34 0 34 0 34 0 34 0 34 0 34 0" fill="none" stroke="#5eb8cd" strokeWidth="3" />
-      </g>}
-      {vehicle === "crates" && <g className={styles.crateMotion}>
-        <path d="m73 75 43-20 43 19-44 21z" fill="#e0b474" stroke="#ffe2a9" strokeWidth="1.5" />
-        <path d="m73 75 42 20v29L73 103z" fill="#9a623d" stroke="#e9b877" strokeWidth="1.5" />
-        <path d="m115 95 44-21v29l-44 21z" fill="#bc8050" stroke="#f1c38a" strokeWidth="1.5" />
-        <path d="m125 56 30-14 31 14-31 15z" fill="#e9c184" stroke="#ffe5b2" strokeWidth="1.5" />
-        <path d="m125 56 30 15v21l-30-15z" fill="#a76842" stroke="#e9b877" strokeWidth="1.5" />
-        <path d="m155 71 31-15v22l-31 14z" fill="#c98b56" stroke="#f4c892" strokeWidth="1.5" />
-        <path d="m168 88 30-14 30 14-30 15z" fill="#e3b777" stroke="#ffe2a9" strokeWidth="1.5" />
-        <path d="m168 88 30 15v20l-30-15z" fill="#a76842" stroke="#e9b877" strokeWidth="1.5" />
-        <path d="m198 103 30-15v20l-30 15z" fill="#c98b56" stroke="#f4c892" strokeWidth="1.5" />
-      </g>}
-    </svg>
+  const motion = stage === "logistica" ? styles.truckMotion : stage === "mar" ? styles.shipMotion : undefined;
+  return <a className={styles.journeyVisual} href={`/satellites/models/viewer.html?modelo=${model}`}
+    target="_blank" rel="noreferrer" aria-label={`Ver maqueta 3D: ${crop}, ${label.toLowerCase()}`}>
+    <Image className={[styles.journeyGraphic, motion].filter(Boolean).join(" ")}
+      src={`/land/models/${model}.png`} width={400} height={250} unoptimized alt="" />
     <strong>{label}</strong><small>{crop}</small>
-  </div>;
+  </a>;
 }
 
 function exportInventory(land: Land) {
@@ -157,7 +130,7 @@ function LandAction({ model, iconBadge, whiteLabel, children, className, ...prop
 }) {
   return <button type="button" className={[className, whiteLabel && styles.whiteAction].filter(Boolean).join(" ")} {...props}>
     <span className={styles.actionBubble} aria-hidden="true">
-      <span className={styles.actionBubbleImage}><Image src={"/land/models/" + model + (["carne-res", "carne-pollo", "cesta-huevos", "almacenamiento"].includes(model) || model.startsWith("recurso-") ? ".svg" : ".png")} alt="" width={400} height={250} unoptimized /></span>
+      <span className={styles.actionBubbleImage}><Image src={`/land/models/${model}.png`} alt="" width={400} height={250} unoptimized /></span>
       {iconBadge && <span className={[styles.actionOrb, styles[`actionOrb_${iconBadge}`]].join(" ")}>
         {iconBadge === "plus" && <svg viewBox="0 0 12 12"><path d="M6 2v8M2 6h8" /></svg>}
         {iconBadge === "pencil" && <svg viewBox="0 0 12 12"><path d="m2 8.8-.4 1.6 1.7-.4 6.1-6.1-1.3-1.3zM7.5 3.2l1.3 1.3" /></svg>}
@@ -803,9 +776,9 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       paint: { "fill-color": ["match", ["get", "kind"], "farm", "#6d7020", "animal", "#412b19", "plot", "#d8c49f", "prepared", "#b78b5e", "crop", "#76a84a", "resource-forest", "#3c6336", "resource-water", "#267d9b", "resource-draft-forest", "#7ac56a", "resource-draft-water", "#63c9e8", "selected", "#8edfff", ["draft", "harvest"], "#ffcb70", "#bedb95"],
         "fill-opacity": ["match", ["get", "kind"], "farm", .2, "animal", 1, "plot", .58, "prepared", .62, "crop", .62, "resource-forest", .46, "resource-water", .42, "resource-draft-forest", .3, "resource-draft-water", .3, "selected", .16, "draft", .32, "harvest", .32, .32] } });
     map.addLayer({ id: sourceId + "-farm-grid", type: "line", source: sourceId, filter: ["==", ["get", "kind"], "farm-grid"],
-      paint: { "line-color": "#b4d997", "line-width": .85, "line-opacity": .36 } });
+      paint: { "line-color": "#d2c69a", "line-width": .65, "line-opacity": ["interpolate", ["linear"], ["zoom"], 13, 0, 18, .1] } });
     map.addLayer({ id: sourceId + "-outline", type: "line", source: sourceId, filter: ["all", ["!=", ["get", "kind"], "grid"], ["!=", ["get", "kind"], "farm-grid"]],
-      paint: { "line-color": ["match", ["get", "kind"], "farm", "#8bc34a", "animal", "#bd8a52", "resource-forest", "#92c87a", "resource-water", "#79d7ec", "resource-draft-forest", "#b4f3a2", "resource-draft-water", "#9aeaff", "selected", "#8edfff", ["draft", "harvest"], "#ffcb70", "#d1ec9c"], "line-width": ["case", ["==", ["get", "kind"], "farm"], 1.25, ["==", ["get", "kind"], "animal"], 2.2, 1.8] } });
+      paint: { "line-color": ["match", ["get", "kind"], "farm", "#eab15d", "animal", "#bd8a52", "resource-forest", "#92c87a", "resource-water", "#79d7ec", "resource-draft-forest", "#b4f3a2", "resource-draft-water", "#9aeaff", "selected", "#8edfff", ["draft", "harvest"], "#ffcb70", "#d1ec9c"], "line-width": ["case", ["==", ["get", "kind"], "farm"], 1.8, ["==", ["get", "kind"], "animal"], 2.2, 1.8] } });
     map.addLayer({ id: sourceId + "-vertices", type: "circle", source: sourceId, filter: ["==", ["get", "kind"], "vertex"],
       paint: { "circle-color": "#ffcb70", "circle-radius": 4, "circle-stroke-color": "#1b2227", "circle-stroke-width": 1 } });
     map.addLayer({ id: sourceId + "-farm-vertices", type: "circle", source: sourceId, filter: ["==", ["get", "kind"], "farm-vertex"],
@@ -851,19 +824,24 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     }] : [] });
   }, [map, focusedAsset]);
 
+  const hasSceneGeometry = hasFarms || land.resources.length > 0;
   useEffect(() => {
-    if (!map || !hasFarms) return;
+    if (!map || !hasSceneGeometry) return;
     const layer = addFarmScene(map as unknown as MapLibre);
     farmScene.current = layer;
     return () => {
       layer.dispose();
       farmScene.current = null;
     };
-  }, [map, hasFarms]);
+  }, [map, hasSceneGeometry]);
 
   useEffect(() => {
     farmScene.current?.update(workingLand.farms, workingLand.plots);
   }, [map, workingLand]);
+
+  useEffect(() => {
+    farmScene.current?.updateResources(land.resources);
+  }, [map, hasSceneGeometry, land.resources]);
 
   useEffect(() => {
     if (!map || !loaded || !land.farms.some((item) => !item.relief)) return;
@@ -2447,7 +2425,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         <button type="button" aria-label="Cerrar opciones" onClick={closeMapAction}>×</button></header>
       {mapAction === "upgrades" && farm && improvements.map((item) => {
         const installed = farm.improvements.includes(item.id);
-        return <LandAction key={item.id} model="mejoras-innovaciones" disabled={installed} onClick={() => registerFarmOption(item)}>
+        return <LandAction key={item.id} model={improvementModels[item.id]} disabled={installed} onClick={() => registerFarmOption(item)}>
           {item.name} · {installed ? "Instalado" : money.format(item.cost)}
         </LandAction>;
       })}
@@ -2505,6 +2483,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
 
       {tool === "farm" && submenuPage === "root" && <>
         <LandAction model="insertar-finca" iconBadge="plus" whiteLabel disabled={!map || !loaded} onClick={startFarmPlacement}>Añadir finca</LandAction>
+        <a className={styles.panelModelLink} href="/satellites/models/viewer.html?modelo=granja" target="_blank" rel="noreferrer">Explorar finca de muestra en 3D ↗</a>
         <LandAction model="ajustar-vertices" iconBadge="pencil" disabled={!hasFarms} onClick={openFarmEditMenu}>Modificar finca</LandAction>
         <LandAction model="mejoras-innovaciones" iconBadge="shopping" disabled={!hasFarms} onClick={() => selectFarmAction("upgrades")}>Compras y mejoras</LandAction>
         <LandAction model="granja-animales" iconBadge="animal" disabled={!hasFarms} onClick={() => selectFarmAction("animals")}>Granja para animales</LandAction>
@@ -2539,7 +2518,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         </select></label>
         {improvements.map((item) => {
           const installed = farm?.improvements.includes(item.id);
-          return <LandAction key={item.id} model="mejoras-innovaciones" disabled={!farm || installed} onClick={() => registerFarmOption(item)}>
+          return <LandAction key={item.id} model={improvementModels[item.id]} disabled={!farm || installed} onClick={() => registerFarmOption(item)}>
             {item.name} · {installed ? "Registrado" : money.format(item.cost)}
           </LandAction>;
         })}
@@ -2583,7 +2562,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         {panels.map((name) => <button key={name} type="button" onClick={() => openPanel(name)}>
           <small>{name}</small>
           <span className={viewerStyles.quickBubbleIcon} aria-hidden="true">
-          <Image src={"/land/models/" + panelImages[name]} alt="" width={400} height={250} unoptimized />
+          <Image src={`/land/models/${panelModels[name]}.png`} alt="" width={400} height={250} unoptimized />
           </span>
         </button>)}
       </nav>,
@@ -2593,12 +2572,12 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     {panel && <dialog ref={dialog} aria-labelledby="land-panel-title" className={styles.dialog}
       onCancel={(event) => { event.preventDefault(); closePanel(); }}>
       <header><h2 id="land-panel-title">{panel}</h2><button type="button" aria-label="Cerrar ventana" onClick={closePanel}>×</button></header>
-      {panel && panel in panelModels && <a
+      <a
         className={styles.panelModelLink}
-        href={"/satellites/models/viewer.html?modelo=" + panelModels[panel as keyof typeof panelModels]}
+        href={"/satellites/models/viewer.html?modelo=" + panelModels[panel]}
         target="_blank"
         rel="noreferrer"
-      >Ver modelo 3D ↗</a>}
+      >Ver modelo 3D ↗</a>
       {panel === "Billetera" && <>
         <p>Simulación · Todas las fincas · COP</p>
         <dl className={styles.totals}><div><dt>Ingresos</dt><dd>{money.format(income)}</dd></div>

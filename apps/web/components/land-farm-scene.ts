@@ -1,11 +1,12 @@
 import { MercatorCoordinate, type CustomLayerInterface, type Map as MapLibre } from "maplibre-gl";
-import { animalStructureFootprint, farmBoundary, farmContainsPoint, livestock, reliefHeight, sampleFarmRelief, toFarmMeters, toMeters, type Coordinate, type Farm, type FarmRelief, type LivestockBuild, type Plot } from "./land-model";
+import { animalStructureFootprint, farmBoundary, farmContainsPoint, livestock, reliefHeight, sampleFarmRelief, toFarmMeters, toMeters, type Coordinate, type Farm, type FarmRelief, type LandResource, type LivestockBuild, type Plot } from "./land-model";
 import { loadLandModel, type MeshData } from "./land-map-models";
 
 type Vertex = [number, number, number];
 type Geometry = Pick<MeshData, "buffer" | "vertices">;
 type Parcel = { relief: FarmRelief; ground: Geometry; fence: Geometry };
 type PlotSurface = { id: string; center: Coordinate; elevation: number; mesh: Geometry };
+type ResourceSurface = Omit<PlotSurface, "id">;
 type SceneBuild = Omit<LivestockBuild, "width" | "depth"> & { width: number; depth: number };
 type Matrix = ArrayLike<number>;
 const layerId = "land-farm-structures";
@@ -170,7 +171,10 @@ function plotSurfaceGeometry(gl: WebGL2RenderingContext, map: MapLibre, farm: Fa
     return low * (1 - northRatio) + high * northRatio;
   };
   const polygonMeters = plot.points.map((coordinate) => toMeters(farm, coordinate));
-  const color: Vertex = plot.crop && !plot.harvested ? [.31, .5, .17] : plot.prepared ? [.62, .39, .2] : [.78, .68, .5];
+  const planted = Boolean(plot.crop && !plot.harvested);
+  const golden = plot.crop === "Uchuva" || plot.crop === "Piña";
+  const tall = plot.crop === "Banano" || plot.crop === "Plátano";
+  const color: Vertex = plot.prepared || planted ? [.19, .103, .052] : [.34, .27, .14];
   const data: number[] = [];
   const triangles = triangulate(polygonMeters);
   const minEast = Math.min(...polygonMeters.map(([east]) => east)), maxEast = Math.max(...polygonMeters.map(([east]) => east));
@@ -192,7 +196,7 @@ function plotSurfaceGeometry(gl: WebGL2RenderingContext, map: MapLibre, farm: Fa
       const nextNorth = Math.min(maxNorth, north + spacing);
       const column = Math.floor((east - minEast) / spacing + .001);
       const row = Math.floor((north - minNorth) / spacing + .001);
-      const tone = (column + row) % 2 === 0 ? 1.08 : .91;
+      const tone = .93 + ((column * 13 + row * 17) % 11) * .014;
       const tileColor: Vertex = [color[0] * tone, color[1] * tone, color[2] * tone];
       for (let index = 0; index < triangles.length; index += 3) {
         const source = [polygonMeters[triangles[index]], polygonMeters[triangles[index + 1]], polygonMeters[triangles[index + 2]]] as Array<[number, number]>;
@@ -216,11 +220,12 @@ function plotSurfaceGeometry(gl: WebGL2RenderingContext, map: MapLibre, farm: Fa
     const highAcross = Math.max(...rowPoints.map(([, across]) => across));
     const lowAlong = Math.min(...rowPoints.map(([along]) => along));
     const highAlong = Math.max(...rowPoints.map(([along]) => along));
-    const rowColor: Vertex = [.20, .11, .055];
-    const ridgeColor: Vertex = [.47, .28, .13];
+    const rowColor: Vertex = [.105, .051, .023];
+    const ridgeColor: Vertex = [.263, .147, .074];
     const rowWidth = .56;
-    const rowStep = .5;
-    for (let across = Math.ceil(lowAcross / 3) * 3; across <= highAcross; across += 3) {
+    const rowSpacing = Math.max(tall ? 3 : 1.6, (highAcross - lowAcross) / 42);
+    const rowStep = Math.max(planted ? 1.25 : 1.8, (highAlong - lowAlong) / 64);
+    for (let across = lowAcross + rowSpacing / 2; across < highAcross; across += rowSpacing) {
       for (let along = lowAlong; along < highAlong; along += rowStep) {
         const nextAlong = Math.min(highAlong, along + rowStep);
         const points = [
@@ -253,20 +258,25 @@ function plotSurfaceGeometry(gl: WebGL2RenderingContext, map: MapLibre, farm: Fa
             appendTriangle(data, near[segment], far[segment + 1], near[segment + 1], ridgeColor);
           }
         }
-        if (plot.crop && !plot.harvested) {
-          const seedEast = (along + nextAlong) / 2, seedNorth = across + 1.5;
+        if (planted) {
+          const seedEast = (along + nextAlong) / 2, seedNorth = across;
           const [east, north] = fromRows(seedEast, seedNorth);
           if (!insidePolygon(polygonMeters, east, north)) continue;
           const height = heightAt(east, north);
-          const y = height - centerElevation + .7;
+          const y = height - centerElevation + .73;
+          const plantHeight = (tall ? 1.55 : .69) + .17 * Math.sin(along * 5 + across * 2);
+          const spread = tall ? .55 : .34;
           const stem: Vertex = [east, y, -north];
-          const tip: Vertex = [east + alongEast * .04, y + .38, -(north + alongNorth * .04)];
-          const leftLeaf: Vertex = [east - alongEast * .2 + acrossEast * .14, y + .2, -(north - alongNorth * .2 + acrossNorth * .14)];
-          const rightLeaf: Vertex = [east + alongEast * .21 - acrossEast * .13, y + .25, -(north + alongNorth * .21 - acrossNorth * .13)];
-          const green: Vertex = [.2, .67, .17], lightGreen: Vertex = [.38, .82, .24];
-          appendTriangle(data, stem, tip, leftLeaf, green);
-          appendTriangle(data, stem, rightLeaf, tip, lightGreen);
-          appendTriangle(data, stem, leftLeaf, [east + acrossEast * .06, y + .27, -(north + acrossNorth * .06)], lightGreen);
+          const tip: Vertex = [east + alongEast * .06, y + plantHeight, -(north + alongNorth * .06)];
+          const leafColors: Vertex[] = golden ? [[.42, .31, .054], [.62, .47, .08]] : [[.087, .29, .045], [.18, .42, .082]];
+          for (let leaf = 0; leaf < 4; leaf++) {
+            const angle = leaf * Math.PI / 2 + along;
+            const dx = Math.cos(angle) * spread, dz = Math.sin(angle) * spread;
+            const edge: Vertex = [east + dx, y + plantHeight * .52, -north + dz];
+            const shoulder: Vertex = [east + dx * .77 - dz * .49, y + plantHeight * .65, -north + dz * .77 + dx * .49];
+            appendTriangle(data, stem, edge, shoulder, leafColors[leaf % 2]);
+            appendTriangle(data, tip, shoulder, edge, leafColors[(leaf + 1) % 2]);
+          }
         }
       }
     }
@@ -363,8 +373,8 @@ function parcelGeometry(gl: WebGL2RenderingContext, map: MapLibre, farm: Farm, r
   const minEast = Math.min(...localBoundary.map(([east]) => east)), maxEast = Math.max(...localBoundary.map(([east]) => east));
   const minNorth = Math.min(...localBoundary.map(([, north]) => north)), maxNorth = Math.max(...localBoundary.map(([, north]) => north));
   // The visual turf grid is independent of the 20 m plot module.
-  const cols = Math.max(1, Math.round((farm.width ?? 100) / (40 / 3)));
-  const rows = Math.max(1, Math.round((farm.depth ?? 100) / (40 / 3)));
+  const cols = Math.max(1, Math.min(32, Math.round((farm.width ?? 100) / (40 / 3))));
+  const rows = Math.max(1, Math.min(32, Math.round((farm.depth ?? 100) / (40 / 3))));
   const cellEast = (maxEast - minEast) / cols, cellNorth = (maxNorth - minNorth) / rows;
   const elevations = new Map<string, number>();
   const turfVertex = (east: number, north: number): Vertex => {
@@ -384,8 +394,8 @@ function parcelGeometry(gl: WebGL2RenderingContext, map: MapLibre, farm: Farm, r
   for (let col = 0; col < cols; col++) for (let row = 0; row < rows; row++) {
     const west = minEast + col * cellEast, east = minEast + (col + 1) * cellEast;
     const south = minNorth + row * cellNorth, north = minNorth + (row + 1) * cellNorth;
-    const diagonal = (col + row) / Math.max(1, cols + rows - 2);
-    const color: Vertex = [.075 + diagonal * .085, .15 + diagonal * .11, .055 + diagonal * .065];
+    const variation = .012 * Math.sin(col * 6.3 + row * 3.7);
+    const color: Vertex = [.11 + variation, .19 + variation, .055 + variation / 2];
     for (let index = 0; index < triangles.length; index += 3) {
       const source = [localBoundary[triangles[index]], localBoundary[triangles[index + 1]], localBoundary[triangles[index + 2]]] as Array<[number, number]>;
       const clipped = clipToRect(source, west, east, south, north);
@@ -405,7 +415,7 @@ function parcelGeometry(gl: WebGL2RenderingContext, map: MapLibre, farm: Farm, r
   for (let index = 0; index < groundBoundary.length; index++) {
     const start = groundBoundary[index], end = groundBoundary[(index + 1) % groundBoundary.length];
     const length = Math.hypot(end[0] - start[0], end[2] - start[2]);
-    const steps = Math.max(1, Math.ceil(length / 5));
+    const steps = Math.max(1, Math.min(96, Math.ceil(length / 4)));
     for (let step = 0; step < steps; step++) {
       const t0 = step / steps, t1 = Math.min(1, (step + 1) / steps);
       const pointAt = (t: number, height: number): Vertex => [
@@ -413,10 +423,10 @@ function parcelGeometry(gl: WebGL2RenderingContext, map: MapLibre, farm: Farm, r
         start[1] + (end[1] - start[1]) * t + height,
         start[2] + (end[2] - start[2]) * t,
       ];
-      const a = pointAt(t0, .55), b = pointAt(t1, .55), c = pointAt(t1, 1.15), d = pointAt(t0, 1.15);
-      appendTriangle(fence, a, b, c, [.32, .17, .076]);
-      appendTriangle(fence, a, c, d, [.32, .17, .076]);
-      appendPost(fence, pointAt(t0, 0), .31, 1.72);
+      const a = pointAt(t0, 0), b = pointAt(t1, 0);
+      appendRail(fence, a, b, .12, .43, .13);
+      appendRail(fence, a, b, .12, .89, .13);
+      appendPost(fence, a, .22, 1.28);
     }
   }
   return { relief, ground: upload(gl, ground), fence: upload(gl, fence) };
@@ -469,121 +479,63 @@ function animalFootprintGeometry(gl: WebGL2RenderingContext, map: MapLibre, farm
   return { ground: upload(gl, groundData), fence: upload(gl, fenceData) };
 }
 
-function appendEllipsoid(data: number[], center: Vertex, radii: Vertex, color: Vertex, segments = 12, rings = 8) {
-  const point = (latitude: number, longitude: number): Vertex => [
-    center[0] + radii[0] * Math.cos(latitude) * Math.cos(longitude),
-    center[1] + radii[1] * Math.sin(latitude),
-    center[2] + radii[2] * Math.cos(latitude) * Math.sin(longitude),
-  ];
-  for (let row = 0; row < rings; row++) {
-    const low = -Math.PI / 2 + row * Math.PI / rings;
-    const high = -Math.PI / 2 + (row + 1) * Math.PI / rings;
-    for (let column = 0; column < segments; column++) {
-      const start = column * Math.PI * 2 / segments, end = (column + 1) * Math.PI * 2 / segments;
-      const a = point(low, start), b = point(low, end), c = point(high, end), d = point(high, start);
-      appendTriangle(data, a, b, c, color);
-      appendTriangle(data, a, c, d, color);
-    }
-  }
-}
-
-function appendConeY(data: number[], center: Vertex, radius: number, height: number, color: Vertex) {
-  const tip: Vertex = [center[0], center[1] + height, center[2]];
-  const segments = 8;
-  for (let index = 0; index < segments; index++) {
-    const a = index * Math.PI * 2 / segments, b = (index + 1) * Math.PI * 2 / segments;
-    appendTriangle(data, tip,
-      [center[0] + Math.cos(a) * radius, center[1], center[2] + Math.sin(a) * radius],
-      [center[0] + Math.cos(b) * radius, center[1], center[2] + Math.sin(b) * radius], color);
-  }
-}
-
-function metalSiloGeometry(gl: WebGL2RenderingContext): Geometry {
+function resourceGeometry(gl: WebGL2RenderingContext, map: MapLibre, resource: LandResource): ResourceSurface | undefined {
+  if (resource.points.length < 3) return;
+  const center = resource.points.reduce<Coordinate>(([lng, lat], [x, y]) =>
+    [lng + x / resource.points.length, lat + y / resource.points.length], [0, 0]);
+  const elevation = map.queryTerrainElevation(center);
+  if (map.getTerrain() && elevation === null) return;
+  const base = elevation ?? 0;
+  const local = resource.points.map((point) => toMeters({ center }, point));
   const data: number[] = [];
-  // Keep the silo anchored at the east/north corner while scaling its own geometry.
-  const x = 8, z = -5.7, sides = 20, scale = 2;
-  const ring = (radius: number, height: number, angle: number): Vertex =>
-    [x + Math.cos(angle) * radius * scale, height * scale, z + Math.sin(angle) * radius * scale];
-  const bands: Array<[number, number, number, number, Vertex]> = [
-    [.15, 10.8, 1.55, 1.55, [.48, .56, .59]],
-    [2.45, 2.58, 1.61, 1.61, [.31, .38, .41]],
-    [5.35, 5.48, 1.61, 1.61, [.31, .38, .41]],
-    [8.25, 8.38, 1.61, 1.61, [.31, .38, .41]],
-    [10.78, 10.98, 1.65, 1.65, [.33, .41, .44]],
-    [10.98, 11.22, 1.65, 1.56, [.54, .62, .65]],
-    [11.22, 11.84, 1.56, 1.2, [.54, .62, .65]],
-    [11.84, 12.35, 1.2, .6, [.54, .62, .65]],
-    [12.35, 12.55, .6, .08, [.54, .62, .65]],
-  ];
-  for (const [bottom, top, lowerRadius, upperRadius, baseColor] of bands) {
-    for (let index = 0; index < sides; index++) {
-      const start = index * Math.PI * 2 / sides, end = (index + 1) * Math.PI * 2 / sides;
-      const tint = index % 5 === 0 ? 1.12 : index % 3 === 0 ? .91 : 1;
-      const color: Vertex = [baseColor[0] * tint, baseColor[1] * tint, baseColor[2] * tint];
-      const a = ring(lowerRadius, bottom, start), b = ring(lowerRadius, bottom, end);
-      const c = ring(upperRadius, top, end), d = ring(upperRadius, top, start);
-      appendTriangle(data, a, c, b, color);
-      appendTriangle(data, a, d, c, color);
-    }
-  }
-  return upload(gl, data);
-}
-
-function houseFacadeGeometry(gl: WebGL2RenderingContext): Geometry {
-  const data: number[] = [];
-  const rectangle = (left: number, right: number, bottom: number, top: number, z: number, color: Vertex) => {
-    const a: Vertex = [left, bottom, z], b: Vertex = [right, bottom, z];
-    const c: Vertex = [right, top, z], d: Vertex = [left, top, z];
-    appendTriangle(data, a, b, c, color);
-    appendTriangle(data, a, c, d, color);
+  const origin = MercatorCoordinate.fromLngLat(center);
+  const scale = origin.meterInMercatorCoordinateUnits();
+  const west = Math.min(...local.map(([east]) => east)), east = Math.max(...local.map(([value]) => value));
+  const south = Math.min(...local.map(([, north]) => north)), north = Math.max(...local.map(([, value]) => value));
+  if (east <= west || north <= south) return;
+  const ground = (x: number, z: number) => {
+    const point = new MercatorCoordinate(origin.x + x * scale, origin.y - z * scale).toLngLat();
+    return (map.queryTerrainElevation(point) ?? base) - base;
   };
-  const wall: Vertex = [.17, .58, .9], frame: Vertex = [.08, .17, .22], glass: Vertex = [.08, .27, .37];
-  // Cover the former side windows while leaving the central door untouched.
-  rectangle(-8.58, -1.92, 2.78, 5.7, 6.85, wall);
-  rectangle(1.92, 8.58, 2.78, 5.7, 6.85, wall);
-  for (const x of [-6.3, -2.1, 2.1, 6.3]) {
-    rectangle(x - .83, x + .83, 6.13, 7.29, 6.88, frame);
-    rectangle(x - .61, x + .61, 6.32, 7.08, 6.91, glass);
-    rectangle(x - .035, x + .035, 6.32, 7.08, 6.94, frame);
-  }
-  return upload(gl, data);
-}
-
-function animalHeadGeometry(gl: WebGL2RenderingContext, kind: LivestockBuild["id"]): Geometry {
-  const data: number[] = [];
-  const dark: Vertex = [.08, .055, .04], cream: Vertex = [.9, .82, .65];
-  if (kind === "chickens") {
-    const feather: Vertex = [.96, .88, .68], comb: Vertex = [.82, .12, .12], beak: Vertex = [.98, .55, .08];
-    appendEllipsoid(data, [0, .85, 0], [.92, .92, .76], feather);
-    appendEllipsoid(data, [-.22, 1.63, 0], [.2, .35, .28], comb);
-    appendEllipsoid(data, [.08, 1.72, 0], [.19, .3, .29], comb);
-    appendEllipsoid(data, [.36, 1.57, 0], [.18, .26, .28], comb);
-    appendEllipsoid(data, [.82, 1.0, 0], [.44, .24, .24], beak);
-    appendEllipsoid(data, [.36, 1.2, .67], [.1, .1, .07], dark);
-    appendEllipsoid(data, [.36, 1.2, -.67], [.1, .1, .07], dark);
-    appendEllipsoid(data, [.13, .2, 0], [.16, .28, .18], comb);
-  } else if (kind === "pigs") {
-    const skin: Vertex = [.84, .43, .43], muzzle: Vertex = [.96, .62, .59];
-    appendEllipsoid(data, [0, .85, 0], [1.0, 1.05, .78], skin);
-    appendEllipsoid(data, [-.48, 1.68, .52], [.34, .52, .24], skin);
-    appendEllipsoid(data, [-.48, 1.68, -.52], [.34, .52, .24], skin);
-    appendEllipsoid(data, [.82, .8, 0], [.42, .43, .57], muzzle);
-    appendEllipsoid(data, [1.15, .91, .31], [.075, .13, .075], dark);
-    appendEllipsoid(data, [1.15, .91, -.31], [.075, .13, .075], dark);
-    appendEllipsoid(data, [.22, 1.16, .69], [.1, .1, .07], dark);
-    appendEllipsoid(data, [.22, 1.16, -.69], [.1, .1, .07], dark);
+  if (resource.kind === "water") {
+    // The MapLibre polygon supplies the surface, including on steep terrain.
+    // Small highlights sit on top of it, fully inside the user-defined area.
+    for (let index = 1; index <= 15; index++) {
+      const x = west + (east - west) * ((index * .618) % 1);
+      const z = south + (north - south) * ((index * .437) % 1);
+      const width = Math.min(3.5, (east - west) * .1);
+      const vertices: Coordinate[] = [[x - width, z], [x + width, z], [x + width * .74, z + .22], [x - width * .8, z + .22]];
+      if (!vertices.every((point) => insidePolygon(local, point[0], point[1]))) continue;
+      const [a, b, c, d] = vertices.map(([px, pz]): Vertex => [px, ground(px, pz) + .35, -pz]);
+      appendTriangle(data, a, b, c, [.16, .4, .43]);
+      appendTriangle(data, a, c, d, [.16, .4, .43]);
+    }
   } else {
-    const hide: Vertex = [.48, .29, .16], muzzle: Vertex = [.86, .78, .63];
-    appendEllipsoid(data, [0, .88, 0], [.86, 1.12, .72], hide);
-    appendEllipsoid(data, [.68, .55, 0], [.52, .48, .62], muzzle);
-    appendEllipsoid(data, [-.48, 1.05, .82], [.62, .24, .3], hide);
-    appendEllipsoid(data, [-.48, 1.05, -.82], [.62, .24, .3], hide);
-    appendConeY(data, [-.33, 1.72, .34], .23, .76, cream);
-    appendConeY(data, [-.33, 1.72, -.34], .23, .76, cream);
-    appendEllipsoid(data, [.12, 1.2, .66], [.09, .1, .07], dark);
-    appendEllipsoid(data, [.12, 1.2, -.66], [.09, .1, .07], dark);
+    const spacing = Math.max(5, Math.sqrt((east - west) * (north - south) / 44));
+    let index = 0;
+    for (let row = 0; row < Math.min(12, Math.ceil((north - south) / spacing)); row++) {
+      for (let col = 0; col < Math.min(12, Math.ceil((east - west) / spacing)); col++) {
+        const x = west + (col + .5 + .18 * Math.sin(row * 3.1 + col)) * spacing;
+        const z = south + (row + .5 + .18 * Math.cos(col * 2.8 + row)) * spacing;
+        if (!insidePolygon(local, x, z)) continue;
+        const y = ground(x, z);
+        const height = 4.1 + 2.7 * (1 + Math.sin(++index * 2.3)) / 2;
+        appendPost(data, [x, y, -z], height * .067, height * .67);
+        for (let tier = 0; tier < 3; tier++) {
+          const radius = height * (.24 - tier * .051);
+          const bottom = y + height * (.32 + tier * .19);
+          const tip: Vertex = [x + radius * .19, bottom + height * .44, -z];
+          for (let side = 0; side < 7; side++) {
+            const a = side * 2 * Math.PI / 7, b = (side + 1) * 2 * Math.PI / 7;
+            const shade = .92 + .19 * Math.sin(side + index + tier);
+            appendTriangle(data, [x + radius * Math.cos(a), bottom, -z + radius * Math.sin(a)], tip,
+              [x + radius * Math.cos(b), bottom, -z + radius * Math.sin(b)], [.074 * shade, .226 * shade, .056 * shade]);
+          }
+        }
+      }
+    }
   }
-  return upload(gl, data);
+  if (data.length) return { center, elevation: base, mesh: upload(gl, data) };
 }
 
 function localMatrix(source: Matrix, center: Coordinate, height: number, scaleEast = 1, scaleNorth = 1, modelOrigin?: number[], bearing = 0) {
@@ -612,6 +564,9 @@ function localMatrix(source: Matrix, center: Coordinate, height: number, scaleEa
 export function addFarmScene(map: MapLibre) {
   let farms: Farm[] = [];
   let plots: Plot[] = [];
+  let resources: LandResource[] = [];
+  const resourceSurfaces = new Map<LandResource, ResourceSurface | null>();
+  let terrainPending = false;
   const dirtyPlotSurfaces = new Set<string>();
   let preview: { build: SceneBuild; location: Coordinate; blocked: boolean; farmId: string } | undefined;
   let housePreview: { farmId: string; location: Coordinate } | undefined;
@@ -623,12 +578,15 @@ export function addFarmScene(map: MapLibre) {
   const parcels = new Map<string, Parcel>();
   const plotSurfaces = new Map<string, PlotSurface>();
   const structureFootprints = new Map<string, { ground: Geometry; fence: Geometry }>();
-  const animalHeads = new Map<LivestockBuild["id"], Geometry>();
-  let houseSilo: Geometry | undefined;
-  let houseFacade: Geometry | undefined;
   const buildings = new Map<string, MeshData>();
   const pending = new Set<string>();
   const controller = new AbortController();
+
+  function retryResourceTerrain() {
+    if (!terrainPending) return;
+    for (const [resource, surface] of resourceSurfaces) if (!surface) resourceSurfaces.delete(resource);
+    terrainPending = false;
+  }
 
   function request(name: string, meshIndex?: number) {
     const key = meshIndex === undefined ? name : name + "#" + meshIndex;
@@ -656,8 +614,6 @@ export function addFarmScene(map: MapLibre) {
       vao = gl.createVertexArray();
       transform = gl.getUniformLocation(program, "transform");
       opacity = gl.getUniformLocation(program, "opacity");
-      houseSilo = metalSiloGeometry(gl);
-      houseFacade = houseFacadeGeometry(gl);
       request("casa-finca");
     },
     render(_context, args) {
@@ -686,6 +642,19 @@ export function addFarmScene(map: MapLibre) {
         context.drawArrays(context.TRIANGLES, 0, mesh.vertices);
         if (terrainOverlay) context.enable(context.DEPTH_TEST);
       }
+      const bounds = map.getBounds();
+      for (const resource of resources) {
+        if (!resource.points.some((point) => bounds.contains(point))
+          && !insidePolygon(resource.points, bounds.getCenter().lng, bounds.getCenter().lat)) continue;
+        if (!resourceSurfaces.has(resource)) {
+          const surface = resourceGeometry(context, map, resource);
+          const terrainUnavailable = !surface && Boolean(terrain) && map.queryTerrainElevation(resource.points[0]) === null;
+          if (terrainUnavailable) terrainPending = true;
+          resourceSurfaces.set(resource, surface ?? null);
+        }
+        const surface = resourceSurfaces.get(resource);
+        if (surface) draw(surface.mesh, surface.center, surface.elevation);
+      }
       for (const farm of farms) {
         if (!farm.center.every(Number.isFinite)) continue;
         let parcel = parcels.get(farm.id);
@@ -704,8 +673,6 @@ export function addFarmScene(map: MapLibre) {
         if (house && houseElevation !== null) {
           draw(house, houseLocation, houseElevation + .15, 1, 1, 1,
             [house.center[0], house.center[1] - house.size[1] / 2, house.center[2]], false, farm.houseBearing ?? farm.bearing ?? 0);
-          if (houseFacade) draw(houseFacade, houseLocation, houseElevation + .15, 1, 1, 1, undefined, false, farm.houseBearing ?? farm.bearing ?? 0);
-          if (houseSilo) draw(houseSilo, houseLocation, houseElevation + .15, 1, 1, 1, undefined, false, farm.houseBearing ?? farm.bearing ?? 0);
         }
         const farmElevation = terrainElevation(map, farm, farm.center);
         for (const building of farm.structures ?? []) {
@@ -733,13 +700,6 @@ export function addFarmScene(map: MapLibre) {
               [mesh.center[0], mesh.center[1] - mesh.size[1] / 2, mesh.center[2]], false, farm.bearing ?? 0);
           }
           if (elevation !== null) {
-            let head = animalHeads.get(spec.id);
-            if (!head) {
-              head = animalHeadGeometry(context, spec.id);
-              animalHeads.set(spec.id, head);
-            }
-            // Raise the head above the shelter roof so the selected animal is visible from the map.
-            draw(head, building.location, elevation + 2.8, 1, 1, 1, undefined, false, farm.bearing ?? 0);
             const body = buildings.get(animalModels[spec.id]);
             const [originEast, originNorth] = toMeters(farm, building.location);
             const angle = (farm.bearing ?? 0) * Math.PI / 180;
@@ -810,17 +770,27 @@ export function addFarmScene(map: MapLibre) {
         gl.deleteBuffer(parcel.fence.buffer);
       }
       for (const surface of plotSurfaces.values()) gl.deleteBuffer(surface.mesh.buffer);
+      for (const surface of resourceSurfaces.values()) if (surface) gl.deleteBuffer(surface.mesh.buffer);
       for (const footprint of structureFootprints.values()) { gl.deleteBuffer(footprint.ground.buffer); gl.deleteBuffer(footprint.fence.buffer); }
-      for (const head of animalHeads.values()) gl.deleteBuffer(head.buffer);
-      if (houseSilo) gl.deleteBuffer(houseSilo.buffer);
-      if (houseFacade) gl.deleteBuffer(houseFacade.buffer);
       for (const model of buildings.values()) gl.deleteBuffer(model.buffer);
       if (vao) gl.deleteVertexArray(vao);
       if (program) gl.deleteProgram(program);
     },
   };
   map.addLayer(layer);
+  map.on("idle", retryResourceTerrain);
   return {
+    updateResources(next: LandResource[]) {
+      if (next === resources) return;
+      const active = new Set(next);
+      for (const [resource, surface] of resourceSurfaces) {
+        if (active.has(resource)) continue;
+        if (gl && surface) gl.deleteBuffer(surface.mesh.buffer);
+        resourceSurfaces.delete(resource);
+      }
+      resources = next;
+      map.triggerRepaint();
+    },
     update(next: Farm[], nextPlots: Plot[] = [], nextPreview?: { build: SceneBuild; location: Coordinate; blocked: boolean; farmId: string }, nextHousePreview?: { farmId: string; location: Coordinate }) {
       const farmsChanged = next !== farms;
       const plotsChanged = nextPlots !== plots;
@@ -866,6 +836,7 @@ export function addFarmScene(map: MapLibre) {
       map.triggerRepaint();
     },
     dispose() {
+      map.off("idle", retryResourceTerrain);
       try {
         if (map?.getLayer?.(layerId)) map.removeLayer(layerId);
       } catch {
