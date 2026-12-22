@@ -48,9 +48,9 @@ const panelModels: Record<Panel, string> = {
   Almacenamiento: "almacenamiento",
 };
 const landModels = {
-  farm: { image: "granja.png", width: 400, height: 250 },
+  farm: { image: "finca-primer-plano.png", width: 320, height: 320 },
   lot: { image: "lote-listo.png", width: 400, height: 250 },
-  plant: { image: "planta-sembrada.png", width: 400, height: 250 },
+  plant: { image: "siembra-primer-plano.png", width: 320, height: 320 },
   resources: { image: "recursos.png", width: 400, height: 250 },
 } as const;
 type LandTool = keyof typeof landModels;
