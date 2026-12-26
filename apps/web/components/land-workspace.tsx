@@ -9,7 +9,7 @@ import { LngLat, type Map as MapLibre, type MapMouseEvent } from "maplibre-gl";
 import {
   area, createFarm, emptyLand, farmBoundary, farmContainsPoint, farmNumber, farmPlacementFeatures, farmsIntersect, farmsOverlap, farmStructureError, FARM_PLACEMENT_HEIGHT,
   findPlot, animalStructureFootprint, farmBoundaryClearance, farmContainsFootprint, farmHouseFootprint, farmHousePlacementError, footprintPlacementFeatures, fromFarmMeters, improvements, landFeatures, livestock, lotPlacementFeatures, nextFarmNumber, plotAt, plotByNumber, resizeFarmBoundary, toFarmMeters, toMeters, transformFarmGeometry, validateAnimalArea, validatePlot,
-  fertilizers, plantingMethods, type Coordinate, type ExportStage, type Fertilizer, type Farm, type FarmStructure, type Harvest, type Land, type LandResource, type LivestockBuild, type Planting, type Plot,
+  cropCycles, fertilizers, plantingMethods, type Coordinate, type ExportStage, type Fertilizer, type Farm, type FarmStructure, type Harvest, type Land, type LandResource, type LivestockBuild, type Planting, type Plot,
 } from "./land-model";
 import { addFarmScene, readFarmRelief } from "./land-farm-scene";
 import styles from "./land-workspace.module.css";
@@ -62,7 +62,7 @@ const animalEconomy: Record<LivestockBuild["id"], { feed: number; sale: number; 
   cattle: { feed: 85000, sale: 360000, product: "carne de res" },
 };
 const chickenMeatSale = 22000;
-const cropChoices = ["Aguacate", "Banano", "Cacao", "Café", "Cítricos", "Mango", "Maracuyá", "Piña", "Plátano", "Uchuva"];
+const cropChoices = cropCycles.map((crop) => crop.name);
 const harvestQuantities = [25, 50, 100, 250];
 const money = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
 const number = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
@@ -2441,6 +2441,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         <div className={styles.optionButtons}>{cropChoices.map((crop) => <button className={plantChoice === crop ? styles.optionSelected : ""} key={crop} type="button" onClick={() => setPlantChoice(crop)}>{crop}</button>)}</div>
         <p>Método de siembra</p>
         <div className={styles.optionButtons}>{plantingMethods.map((method) => <button className={plantMethod === method ? styles.optionSelected : ""} key={method} type="button" onClick={() => setPlantMethod(method)}>{method}</button>)}</div>
+        {plantChoice && <p>Primera cosecha estimada: {cropCycles.find((crop) => crop.name === plantChoice)?.months} desde el establecimiento en campo. La semilla puede tardar más; también influyen variedad, clima y manejo.</p>}
         <button type="button" disabled={!plantChoice} onClick={() => plantChoice && plantSelected(plantChoice)}>Sembrar {plantChoice ?? ""}</button>
       </>}
       {mapAction === "fertilizer" && selected?.crop && <>

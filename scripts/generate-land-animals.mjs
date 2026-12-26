@@ -59,6 +59,13 @@ function chicken() {
   m.ellipsoid([.23, .52, .095], [.025, .025, .018], [32, 26, 22], 7, 4);
   m.ellipsoid([.23, .52, -.095], [.025, .025, .018], [32, 26, 22], 7, 4);
   m.ellipsoid([-.2, .36, 0], [.1, .11, .12], feather, 8, 5);
+  for (const side of [-1, 1]) {
+    m.ellipsoid([-.05, .32, side * .14], [.23, .13, .045], [211, 192, 148], 9, 5);
+    for (let featherIndex = 0; featherIndex < 3; featherIndex++) {
+      m.ellipsoid([-.12 - featherIndex * .09, .35, side * .18], [.09, .045, .035], [245, 231, 198], 7, 4);
+    }
+  }
+  for (let tail = 0; tail < 3; tail++) m.ellipsoid([-.28 - tail * .08, .46 + tail * .035, (tail - 1) * .1], [.08, .14, .055], feather, 7, 4);
   for (const side of [-.08, .08]) m.ellipsoid([-.025, .095, side], [.025, .105, .025], yellow, 6, 4);
   return m;
 }
@@ -76,6 +83,10 @@ function pig() {
   }
   for (const x of [-.48, .49]) for (const z of [-.25, .25]) m.ellipsoid([x, .27, z], [.1, .28, .09], pink, 7, 5);
   m.ellipsoid([-.73, .74, 0], [.12, .04, .045], pink, 7, 5);
+  for (let turn = 0; turn < 7; turn++) {
+    const angle = turn * Math.PI * .58;
+    m.ellipsoid([-.84 - turn * .045, .74 + Math.sin(angle) * .08, Math.cos(angle) * .075], [.065, .055, .055], pink, 7, 4);
+  }
   return m;
 }
 
@@ -93,6 +104,12 @@ function cow() {
   for (const x of [-.74, .73]) for (const z of [-.32, .32]) m.ellipsoid([x, .48, z], [.13, .51, .12], hide, 8, 5);
   m.ellipsoid([-.93, 1.13, 0], [.43, .25, .34], cream, 8, 5);
   m.ellipsoid([-.95, .82, 0], [.08, .42, .07], hide, 7, 5);
+  for (const [x, y, z, rx, ry, rz] of [
+    [-.24, 1.42, .41, .31, .21, .055], [.34, 1.21, .425, .28, .18, .05],
+    [-.22, 1.42, -.41, .31, .21, .055], [.34, 1.21, -.425, .28, .18, .05],
+  ]) m.ellipsoid([x, y, z], [rx, ry, rz], [46, 35, 29], 9, 5);
+  m.ellipsoid([-.02, .48, 0], [.34, .15, .29], [230, 211, 181], 9, 5);
+  for (const x of [-.81, .66]) for (const z of [-.34, .34]) m.ellipsoid([x, .13, z], [.14, .13, .13], [44, 35, 30], 7, 4);
   return m;
 }
 

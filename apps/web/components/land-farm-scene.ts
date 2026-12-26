@@ -1,5 +1,5 @@
 import { MercatorCoordinate, type CustomLayerInterface, type Map as MapLibre } from "maplibre-gl";
-import { animalStructureFootprint, farmBoundary, farmContainsPoint, livestock, reliefHeight, sampleFarmRelief, toFarmMeters, toMeters, type Coordinate, type Farm, type FarmRelief, type LandResource, type LivestockBuild, type Plot } from "./land-model";
+import { animalStructureFootprint, cropGrowth, farmBoundary, farmContainsPoint, livestock, reliefHeight, sampleFarmRelief, toFarmMeters, toMeters, type Coordinate, type Farm, type FarmRelief, type FarmStructure, type LandResource, type LivestockBuild, type Plot } from "./land-model";
 import { loadLandModel, type MeshData } from "./land-map-models";
 
 type Vertex = [number, number, number];
@@ -259,13 +259,14 @@ function plotSurfaceGeometry(gl: WebGL2RenderingContext, map: MapLibre, farm: Fa
           }
         }
         if (planted) {
+          const growth = cropGrowth(plot.crop ?? "", plot.planting?.date);
           const seedEast = (along + nextAlong) / 2, seedNorth = across;
           const [east, north] = fromRows(seedEast, seedNorth);
           if (!insidePolygon(polygonMeters, east, north)) continue;
           const height = heightAt(east, north);
           const y = height - centerElevation + .73;
-          const plantHeight = (tall ? 1.55 : .69) + .17 * Math.sin(along * 5 + across * 2);
-          const spread = tall ? .55 : .34;
+          const plantHeight = (growth.cycle?.height ?? (tall ? 1.55 : .69)) * (.2 + growth.fraction * .8) + .04 * Math.sin(along * 5 + across * 2);
+          const spread = Math.max(.28, plantHeight * .35) * (.3 + growth.fraction * .7);
           const stem: Vertex = [east, y, -north];
           const tip: Vertex = [east + alongEast * .06, y + plantHeight, -(north + alongNorth * .06)];
           const leafColors: Vertex[] = golden ? [[.42, .31, .054], [.62, .47, .08]] : [[.087, .29, .045], [.18, .42, .082]];
@@ -276,6 +277,26 @@ function plotSurfaceGeometry(gl: WebGL2RenderingContext, map: MapLibre, farm: Fa
             const shoulder: Vertex = [east + dx * .77 - dz * .49, y + plantHeight * .65, -north + dz * .77 + dx * .49];
             appendTriangle(data, stem, edge, shoulder, leafColors[leaf % 2]);
             appendTriangle(data, tip, shoulder, edge, leafColors[(leaf + 1) % 2]);
+          }
+          if (growth.fraction >= .78) {
+            const fruitColors: Record<string, Vertex> = {
+              Aguacate: [.28, .39, .12], Banano: [.82, .68, .13], Cacao: [.44, .14, .08], Café: [.61, .12, .055],
+              "Cítricos": [.86, .38, .055], Mango: [.9, .37, .08], Maracuyá: [.72, .48, .12], Piña: [.75, .58, .12],
+              Plátano: [.72, .61, .12], Uchuva: [.9, .64, .16],
+            };
+            const fruit = fruitColors[plot.crop ?? ""] ?? [.76, .46, .12];
+            for (let item = 0; item < 3; item++) {
+              const angle = item * Math.PI * 2 / 3 + along;
+              const center: Vertex = [east + Math.cos(angle) * spread * .34, y + plantHeight * (.68 + item * .045), -north + Math.sin(angle) * spread * .34];
+              const top: Vertex = [center[0], center[1] + .11, center[2]], bottom: Vertex = [center[0], center[1] - .11, center[2]];
+              for (let side = 0; side < 6; side++) {
+                const a = side * Math.PI / 3, b = (side + 1) * Math.PI / 3;
+                const left: Vertex = [center[0] + Math.cos(a) * .09, center[1], center[2] + Math.sin(a) * .09];
+                const right: Vertex = [center[0] + Math.cos(b) * .09, center[1], center[2] + Math.sin(b) * .09];
+                appendTriangle(data, top, left, right, fruit);
+                appendTriangle(data, bottom, right, left, fruit);
+              }
+            }
           }
         }
       }
@@ -581,6 +602,8 @@ export function addFarmScene(map: MapLibre) {
   const buildings = new Map<string, MeshData>();
   const pending = new Set<string>();
   const controller = new AbortController();
+  let animationTimer: ReturnType<typeof setTimeout> | undefined;
+  let growthTimer: ReturnType<typeof setTimeout> | undefined;
 
   function retryResourceTerrain() {
     if (!terrainPending) return;
@@ -618,6 +641,12 @@ export function addFarmScene(map: MapLibre) {
     },
     render(_context, args) {
       if (!gl || !program || !vao) return;
+      const visibleAnimals: Array<{ farm: Farm; structure: FarmStructure }> = [];
+      if (plots.some((plot) => plot.crop && !plot.harvested && !cropGrowth(plot.crop, plot.planting?.date).ready) && !growthTimer) growthTimer = setTimeout(() => {
+        growthTimer = undefined;
+        for (const plot of plots) if (plot.crop && !plot.harvested && !cropGrowth(plot.crop, plot.planting?.date).ready) dirtyPlotSurfaces.add(plot.id);
+        map.triggerRepaint();
+      }, 86400000);
       const context = gl;
       const terrain = map.getTerrain();
       const exaggeration = terrain?.exaggeration ?? 1;
@@ -683,6 +712,8 @@ export function addFarmScene(map: MapLibre) {
           const elevation = terrainElevation(map, farm, building.location);
           const footprintKey = farm.id + ":" + building.kind + ":" + building.location.join(",");
           const points = animalStructureFootprint(farm, building);
+          const bounds = map.getBounds();
+          if (bounds.contains(building.location) || points.some((point) => bounds.contains(point))) visibleAnimals.push({ farm, structure: building });
           let footprint = structureFootprints.get(footprintKey);
           if (!footprint) {
             footprint = animalFootprintGeometry(context, map, farm, points, farmElevation ?? elevation ?? 0);
@@ -716,8 +747,9 @@ export function addFarmScene(map: MapLibre) {
             const reliefBase = farm.relief ? farmReliefElevation(farm, 0, 0, exaggeration) : 0;
             for (const side of [-1, 1]) for (let index = 0; index < count; index++) {
               if (placed++ >= visibleCount) continue;
-              const across = side * width * .28;
-              const along = (index - (count - 1) / 2) * depth / (count + 1);
+              const phase = performance.now() / 1700 + placed * 1.8;
+              const across = side * width * .28 + Math.sin(phase * .73) * Math.min(1.1, width * .055);
+              const along = (index - (count - 1) / 2) * depth / (count + 1) + Math.sin(phase) * Math.min(1.9, depth * .075);
               const east = originEast + across * Math.cos(angle) - along * Math.sin(angle);
               const north = originNorth + across * Math.sin(angle) + along * Math.cos(angle);
               const position = coordinateAtMeters(farm, east, north);
@@ -725,12 +757,16 @@ export function addFarmScene(map: MapLibre) {
               const ground = farm.relief && farmElevation !== null
                 ? farmReliefElevation(farm, east, north, exaggeration) + farmElevation - reliefBase
                 : terrainElevation(map, farm, position);
-              if (body && ground !== null) draw(body, position, ground + .08, 1, 1, 1,
-                [body.center[0], body.center[1] - body.size[1] / 2, body.center[2]], false, farm.bearing ?? 0);
+              if (body && ground !== null) draw(body, position, ground + .08 + Math.abs(Math.sin(phase)) * .035, 1, 1, 1,
+                [body.center[0], body.center[1] - body.size[1] / 2, body.center[2]], false, (farm.bearing ?? 0) + Math.cos(phase) * 8);
             }
           }
         }
       }
+      if (visibleAnimals.length && !animationTimer) animationTimer = setTimeout(() => {
+        animationTimer = undefined;
+        map.triggerRepaint();
+      }, 110);
       if (dirtyPlotSurfaces.size) {
         for (const id of dirtyPlotSurfaces) {
           const previous = plotSurfaces.get(id);
@@ -764,6 +800,8 @@ export function addFarmScene(map: MapLibre) {
     },
     onRemove() {
       controller.abort();
+      if (animationTimer) clearTimeout(animationTimer);
+      if (growthTimer) clearTimeout(growthTimer);
       if (!gl) return;
       for (const parcel of parcels.values()) {
         gl.deleteBuffer(parcel.ground.buffer);

@@ -55,6 +55,29 @@ function box(target, x, y, z, width, height, depth, color) {
   quad(target, a, b, c, d, color);
 }
 
+function silo(target, x, z, radius = 1.5, height = 7) {
+  const sides = 18, lower = [105, 164, 193], upper = [148, 198, 219];
+  for (let side = 0; side < sides; side++) {
+    const a = side * Math.PI * 2 / sides, b = (side + 1) * Math.PI * 2 / sides;
+    const p = (angle, y) => [x + Math.cos(angle) * radius, y, z + Math.sin(angle) * radius];
+    const band = side % 3 === 0 ? upper : lower;
+    quad(target, p(a, .35), p(a, height), p(b, height), p(b, .35), band);
+    quad(target, [x, height, z], p(b, height), p(a, height), [x, height + 1.2, z], palette.roof);
+    quad(target, [x, .35, z], p(a, .35), p(b, .35), [x, .35, z], palette.frame);
+  }
+  for (const y of [1.2, 4.1, height - .08]) {
+    for (let side = 0; side < sides; side++) {
+      const a = side * Math.PI * 2 / sides, b = (side + 1) * Math.PI * 2 / sides;
+      quad(target, [x + Math.cos(a) * (radius + .05), y, z + Math.sin(a) * (radius + .05)],
+        [x + Math.cos(b) * (radius + .05), y, z + Math.sin(b) * (radius + .05)],
+        [x + Math.cos(b) * (radius + .05), y + .12, z + Math.sin(b) * (radius + .05)],
+        [x + Math.cos(a) * (radius + .05), y + .12, z + Math.sin(a) * (radius + .05)], palette.frame);
+    }
+  }
+  box(target, x + radius + .3, .35, z, .52, 2.5, .52, palette.frame);
+  for (let rung = 0; rung < 6; rung++) box(target, x + radius + .3, .55 + rung * .36, z + .3, .64, .065, .08, palette.trim);
+}
+
 function roof(target, width, depth, eave, profile, color, seam = palette.seam) {
   const length = depth / 2;
   const coordinates = profile.map(([x, rise]) => [x * width / 2, eave + rise]);
@@ -164,6 +187,7 @@ function building(name, width, depth, eave, rise, wall, style = "gable") {
   }
   if (style === "barn") {
     frontWindow(result, 0, eave + rise * .28, front + .075, 1.64, 1.28, wall);
+    silo(result, width * .86, -depth * .18, 1.45, 6.5);
     box(result, width * .31, eave + .12, -depth * .22, .75, rise * .72, .78, palette.stone);
     box(result, width * .31, eave + rise * .72, -depth * .22, .92, .23, .91, palette.roof);
     box(result, 0, .02, front + 1.78, width * .56, .26, 2.93, palette.stone);
@@ -361,9 +385,11 @@ async function readAnimal(name) {
 
 function shelter(name, width, depth, color, height, style) {
   const yard = mesh("Patio y cerca");
+  const cornerBuilding = mesh(name + " en esquina");
   box(yard, 0, 0, 0, width, .11, depth, palette.grass);
   fence(yard, 0, 0, width, depth, 4);
-  return [yard, building(name, width * .53, depth * .38, height, height * .52, color, style)];
+  place(cornerBuilding, building(name, width * .53, depth * .38, height, height * .52, color, style), -width * .22, -depth * .25);
+  return [yard, cornerBuilding];
 }
 
 const house = building("Casa de madera azul celeste", 13, 10, 5.4, 3.45, palette.house, "barn");
@@ -549,11 +575,18 @@ function dockSeedling() {
 const animalFarm = mesh("Granja de animales");
 box(animalFarm, 0, -.45, 0, 24, .45, 22, palette.grass);
 fence(animalFarm, 0, 0, 23, 21, 3.5);
-place(animalFarm, chicken[1], 0, -4);
+place(animalFarm, chicken[1], -5.5, -6.2);
 for (const [x, z] of [[-4, 3], [2, 7], [3, 2], [5, 6]]) place(animalFarm, chickenModel, x, z, z);
 
+const pigPen = mesh("Cerditos en movimiento");
+for (const [x, z] of [[-4, 3], [1, 5], [4, 1]]) place(pigPen, pigModel, x, z, z * 17);
+const chickenPen = mesh("Pollos en movimiento");
+for (const [x, z] of [[-4, 3], [2, 7], [3, 2], [5, 6]]) place(chickenPen, chickenModel, x, z, z * 13);
+const cattlePen = mesh("Reses en movimiento");
+for (const [x, z] of [[-7, 2], [6, 8], [-3, 13]]) place(cattlePen, cowModel, x, z, z * 11);
+
 const models = {
-  "casa-finca": [house], "corral-cerdos": pig, gallinero: chicken, "establo-res": stable, "lote-listo": [soil],
+  "casa-finca": [house], "corral-cerdos": [...pig, pigPen], gallinero: [...chicken, chickenPen], "establo-res": [...stable, cattlePen], "lote-listo": [soil],
   "planta-sembrada": [crops], granja: [farm], "granja-animales": [animalFarm],
   ...Object.fromEntries(Object.entries(buildLandOperations({
     mesh, triangle, quad, box, building, fence, tree, pond, field, place, shade, palette, house,
