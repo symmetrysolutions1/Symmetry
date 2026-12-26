@@ -2560,6 +2560,10 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
 
     {menuAnchor && createPortal(
       <nav className={`${viewerStyles.quickMenu} ${viewerStyles.quickMenuSatellites} ${viewerStyles.quickMenuLand}`} aria-label="Menú de Land">
+        <div className={styles.landMenuHeading}>
+          <div><small>SYMMETRY LAND · FINCA ACTIVA</small><strong>Centro de gestión</strong></div>
+          <span><i /> VISOR 3D</span>
+        </div>
         {panels.map((name) => <button key={name} type="button" onClick={() => openPanel(name)}>
           <small>{name}</small>
           <span className={viewerStyles.quickBubbleIcon} aria-hidden="true">

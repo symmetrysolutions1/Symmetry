@@ -1757,8 +1757,12 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
         <div className={styles.topProgress}><strong>{screen === "satellite" ? "OBSERVAR" : "EXPLORAR"}</strong><span className={styles.topMission}><i /> MISIÓN · TRAZABILIDAD VIVA</span></div>
         <div className={styles.menuDock} ref={setLandMenuAnchor}>
           <button className={`${styles.menuToggle} ${menuOpen ? styles.menuToggleOpen : ""}`} type="button" aria-label={menuOpen ? "Cerrar menú de funciones" : "Abrir menú de funciones"} aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}><span /><span /><span /></button>
-          {menuOpen && screen !== "farm" && (<div className={`${styles.quickMenu} ${styles.quickMenuSatellites}`} aria-label="Satélites disponibles">
-            {satellites.map((satellite) => <button key={satellite.id} type="button" title={`Abrir información de ${satellite.name}`} aria-label={`Abrir información de ${satellite.name}`} onClick={() => focusSatellite(satellite.id)}><small>{satellite.shortName}</small><span className={styles.quickBubbleIcon}><SatelliteArt id={satellite.id} /></span></button>)}
+          {menuOpen && screen !== "farm" && (<div className={`${styles.quickMenu} ${styles.quickMenuSatellites} ${styles.quickMenuOrbit}`} aria-label="Satélites disponibles">
+            <div className={styles.quickMenuHeading}>
+              <div><small>UNIVERSO SYMMETRY</small><strong>Explora satélites</strong></div>
+              <span className={styles.quickMenuLive}><i /> EN LÍNEA</span>
+            </div>
+            {satellites.map((satellite) => <button key={satellite.id} type="button" title={`Abrir información de ${satellite.name}`} aria-label={`Abrir información de ${satellite.name}`} aria-pressed={screen === "satellite" && currentSatellite.id === satellite.id} onClick={() => { setMenuOpen(false); focusSatellite(satellite.id); }}><small>{satellite.shortName}<span>{satellite.name}</span></small><span className={styles.quickBubbleIcon}><SatelliteArt id={satellite.id} /></span></button>)}
           </div>)}
         </div>
       </header>
