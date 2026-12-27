@@ -1,6 +1,6 @@
 import { MercatorCoordinate, type CustomLayerInterface, type Map as MapLibre } from "maplibre-gl";
 import { animalStructureFootprint, cropGrowth, farmBoundary, fromFarmMeters, livestock, reliefHeight, sampleFarmRelief, toFarmMeters, toMeters, type Coordinate, type Farm, type FarmRelief, type FarmStructure, type LandResource, type LivestockBuild, type Plot } from "./land-model";
-import { placeLivestockShelter, planLivestockRoutes } from "./land-livestock-layout";
+import { advanceLivestockHerd, placeLivestockShelter, planLivestockHerd } from "./land-livestock-layout";
 import { loadLandModel, type MeshData } from "./land-map-models";
 
 type Vertex = [number, number, number];
@@ -668,7 +668,7 @@ export function addFarmScene(map: MapLibre) {
   const structureFootprints = new Map<string, { ground: Geometry; fence: Geometry }>();
   const penLayouts = new Map<string, {
     shelter: NonNullable<ReturnType<typeof placeLivestockShelter>>;
-    routes: ReturnType<typeof planLivestockRoutes>;
+    herd: ReturnType<typeof planLivestockHerd>;
   } | null>();
   const buildings = new Map<string, MeshData>();
   const pending = new Set<string>();
@@ -787,7 +787,7 @@ export function addFarmScene(map: MapLibre) {
           const mesh = buildings.get(spec.model + "#1");
           if (!building.location.every(Number.isFinite)) continue;
           const elevation = terrainElevation(map, farm, building.location);
-          const footprintKey = farm.id + ":" + building.kind + ":" + building.location.join(",");
+          const footprintKey = [farm.id, building.kind, building.location.join(","), building.points?.map((point) => point.join(",")).join(";") ?? "", building.soldAnimals ?? 0].join(":");
           const points = animalStructureFootprint(farm, building);
           const bounds = map.getBounds();
           if (bounds.contains(building.location) || points.some((point) => bounds.contains(point))) visibleAnimals.push({ farm, structure: building });
@@ -805,7 +805,7 @@ export function addFarmScene(map: MapLibre) {
             const polygon = points.map((point) => toFarmMeters(farm, point));
             const shelter = placeLivestockShelter(polygon, spec, [mesh.size[0], mesh.size[2]]);
             penLayouts.set(footprintKey, shelter
-              ? { shelter, routes: planLivestockRoutes(polygon, spec.id, shelter, building.soldAnimals ?? 0) }
+              ? { shelter, herd: planLivestockHerd(polygon, spec.id, shelter, building.soldAnimals ?? 0, footprintKey, performance.now() / 1000) }
               : null);
           }
           const plan = penLayouts.get(footprintKey);
@@ -816,33 +816,26 @@ export function addFarmScene(map: MapLibre) {
             const [east, north] = toMeters(farm, point);
             return farmReliefElevation(farm, east, north, exaggeration) + farmElevation - reliefBase;
           }
-          const { shelter, routes } = plan;
+          const { shelter, herd } = plan;
           const shelterPosition = fromFarmMeters(farm, ...shelter.center);
           const shelterGround = penGround(shelterPosition);
           if (shelterGround !== null) {
             draw(mesh, shelterPosition, shelterGround + .25, 1, shelter.widthScale, shelter.depthScale,
               [mesh.center[0], mesh.center[1] - mesh.size[1] / 2, mesh.center[2]], false, -(farm.bearing ?? 0));
           }
-          if (routes.length) {
+          if (herd.agents.length) {
             const rig = animalRigs[spec.id];
             const model = animalModels[spec.id];
             const seconds = performance.now() / 1000;
+            advanceLivestockHerd(herd, seconds);
             const strideOffsets = spec.id === "chickens" ? [0, .5] : [0, .5, .72, .22];
-            for (const [animalId, walk] of routes.entries()) {
-              const activity = (seconds * .11 + animalId * .173) % 1;
-              const walkProgress = Math.min(1, activity / .35);
-              const stride = walk.eastRadius > 0 ? Math.sin(walkProgress * Math.PI) : 0;
-              const route = Math.PI * (1 - Math.cos(walkProgress * Math.PI));
-              const across = walk.center[0] + walk.direction * Math.sin(route) * walk.eastRadius;
-              const along = walk.center[1] - Math.cos(route) * walk.northRadius;
-              const facing = walk.eastRadius > 0
-                ? Math.atan2(Math.sin(route) * walk.northRadius, walk.direction * Math.cos(route) * walk.eastRadius) * 180 / Math.PI
-                : walk.direction < 0 ? 180 : 0;
-              const heading = -(farm.bearing ?? 0) - facing;
-              const feedingProgress = Math.max(0, Math.min(1, (activity - .46) / .37));
-              const feeding = Math.sin(feedingProgress * Math.PI) ** 2;
-              const gait = route * (spec.id === "chickens" ? 5 : 4);
-              const position = fromFarmMeters(farm, across, along);
+            for (const [animalId, animal] of herd.agents.entries()) {
+              const walking = animal.activity === "walk";
+              const feeding = animal.activity === "graze" ? .86 + .14 * (.5 + .5 * Math.sin(seconds * 2.1 + animal.phase)) : 0;
+              const stride = walking ? .78 : 0;
+              const heading = -(farm.bearing ?? 0) - animal.heading;
+              const gait = animal.gait;
+              const position = fromFarmMeters(farm, animal.position[0], animal.position[1]);
               const ground = penGround(position);
               if (ground === null) continue;
               for (let part = 0; part < rig.parts; part++) {
@@ -859,20 +852,21 @@ export function addFarmScene(map: MapLibre) {
                   joint = { pivot: leg, axis: "z", angle: Math.sin(phase) * stride * (spec.id === "chickens" ? .45 : .34) };
                   if (rig.kneeHeights) knee = [leg[0] + .025, rig.kneeHeights[upperIndex], -Math.max(0, Math.sin(phase)) * stride * .52];
                 } else if (part === rig.head) {
-                  const peck = spec.id === "chickens" ? Math.max(0, Math.sin(seconds * 9.5 + animalId)) ** 3 : 1;
+                  const peck = spec.id === "chickens" && animal.activity === "graze"
+                    ? Math.max(0, Math.sin(seconds * 9.5 + animal.phase)) ** 3 : walking ? .08 : .04;
                   const reach = spec.id === "cattle" ? .87 : spec.id === "pigs" ? .61 : .79;
-                  const tilt: AnimalJoint = { pivot: rig.headPivot, axis: "z", angle: -feeding * peck * reach + Math.sin(seconds * 2.6 + animalId) * .036 };
-                  const glance: AnimalJoint = { pivot: rig.headPivot, axis: "y", angle: Math.sin(seconds * .75 + animalId) * .12 * (1 - feeding) };
+                  const tilt: AnimalJoint = { pivot: rig.headPivot, axis: "z", angle: -feeding * peck * reach + Math.sin(seconds * 2.6 + animal.phase) * .036 };
+                  const glance: AnimalJoint = { pivot: rig.headPivot, axis: "y", angle: Math.sin(seconds * .75 + animal.phase) * .12 * (1 - feeding) };
                   joint = [glance, tilt];
                   if (spec.id === "cattle") {
-                    chew = (.5 + .5 * Math.sin(seconds * 7 + animalId)) * (.26 + feeding * .65);
+                    chew = (.5 + .5 * Math.sin(seconds * 7 + animal.phase)) * (.08 + feeding * .92);
                   }
                 } else if (part === rig.tail && rig.tailPivot) {
-                  const flick = Math.pow(Math.max(0, Math.sin(seconds * 2.2 + animalId * 1.7)), 6) * .28;
-                  joint = { pivot: rig.tailPivot, axis: "y", angle: Math.sin(seconds * 2.8 + animalId * 1.3) * .16 + flick };
+                  const flick = Math.pow(Math.max(0, Math.sin(seconds * 2.2 + animal.phase * 1.7)), 6) * .28;
+                  joint = { pivot: rig.tailPivot, axis: "y", angle: Math.sin(seconds * 2.8 + animal.phase * 1.3) * .16 + flick };
                 } else if (wingIndex >= 0) {
                   const sideWing = wingIndex === 0 ? -1 : 1;
-                  joint = { pivot: [0, .32, sideWing * .16], axis: "x", angle: Math.sin(seconds * 2.1 + animalId) * .045 + Math.max(0, Math.sin(seconds * 1.7 + animalId * 2)) * .10 };
+                  joint = { pivot: [0, .32, sideWing * .16], axis: "x", angle: Math.sin(seconds * 2.1 + animal.phase) * .045 + Math.max(0, Math.sin(seconds * 1.7 + animal.phase * 2)) * .10 };
                 }
                 draw(mesh, position, ground + .25, 1, 1, 1, undefined, false, heading, joint, chew, knee);
               }
