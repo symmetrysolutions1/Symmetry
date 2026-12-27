@@ -55,6 +55,29 @@ function box(target, x, y, z, width, height, depth, color) {
   quad(target, a, b, c, d, color);
 }
 
+function silo(target, x, z, radius = 1.5, height = 7) {
+  const sides = 18, lower = [105, 164, 193], upper = [148, 198, 219];
+  for (let side = 0; side < sides; side++) {
+    const a = side * Math.PI * 2 / sides, b = (side + 1) * Math.PI * 2 / sides;
+    const p = (angle, y) => [x + Math.cos(angle) * radius, y, z + Math.sin(angle) * radius];
+    const band = side % 3 === 0 ? upper : lower;
+    quad(target, p(a, .35), p(a, height), p(b, height), p(b, .35), band);
+    quad(target, [x, height, z], p(b, height), p(a, height), [x, height + 1.2, z], palette.roof);
+    quad(target, [x, .35, z], p(a, .35), p(b, .35), [x, .35, z], palette.frame);
+  }
+  for (const y of [1.2, 4.1, height - .08]) {
+    for (let side = 0; side < sides; side++) {
+      const a = side * Math.PI * 2 / sides, b = (side + 1) * Math.PI * 2 / sides;
+      quad(target, [x + Math.cos(a) * (radius + .05), y, z + Math.sin(a) * (radius + .05)],
+        [x + Math.cos(b) * (radius + .05), y, z + Math.sin(b) * (radius + .05)],
+        [x + Math.cos(b) * (radius + .05), y + .12, z + Math.sin(b) * (radius + .05)],
+        [x + Math.cos(a) * (radius + .05), y + .12, z + Math.sin(a) * (radius + .05)], palette.frame);
+    }
+  }
+  box(target, x + radius + .3, .35, z, .52, 2.5, .52, palette.frame);
+  for (let rung = 0; rung < 6; rung++) box(target, x + radius + .3, .55 + rung * .36, z + .3, .64, .065, .08, palette.trim);
+}
+
 function roof(target, width, depth, eave, profile, color, seam = palette.seam) {
   const length = depth / 2;
   const coordinates = profile.map(([x, rise]) => [x * width / 2, eave + rise]);
@@ -164,6 +187,7 @@ function building(name, width, depth, eave, rise, wall, style = "gable") {
   }
   if (style === "barn") {
     frontWindow(result, 0, eave + rise * .28, front + .075, 1.64, 1.28, wall);
+    silo(result, width * .86, -depth * .18, 1.45, 6.5);
     box(result, width * .31, eave + .12, -depth * .22, .75, rise * .72, .78, palette.stone);
     box(result, width * .31, eave + rise * .72, -depth * .22, .92, .23, .91, palette.roof);
     box(result, 0, .02, front + 1.78, width * .56, .26, 2.93, palette.stone);
@@ -335,26 +359,28 @@ async function readAnimal(name) {
   const bytes = await readFile(new URL(name + ".glb", output));
   const jsonLength = bytes.readUInt32LE(12);
   const model = JSON.parse(bytes.toString("utf8", 20, 20 + jsonLength));
-  const part = model.meshes[0].primitives[0];
   const data = (index) => {
     const accessor = model.accessors[index], view = model.bufferViews[accessor.bufferView];
     const start = 28 + jsonLength + view.byteOffset;
     return [start, accessor.count, accessor.componentType];
   };
-  const [positions, count] = data(part.attributes.POSITION);
-  const [normals] = data(part.attributes.NORMAL);
-  const [colors] = data(part.attributes.COLOR_0);
-  const [indices, indexCount, indexType] = data(part.indices);
   const result = mesh(name);
-  for (let i = 0; i < count; i++) {
-    for (let axis = 0; axis < 3; axis++) {
-      result.positions.push(bytes.readFloatLE(positions + i * 12 + axis * 4));
-      result.normals.push(bytes.readFloatLE(normals + i * 12 + axis * 4));
+  for (const shape of model.meshes) for (const part of shape.primitives) {
+    const [positions, count] = data(part.attributes.POSITION);
+    const [normals] = data(part.attributes.NORMAL);
+    const [colors] = data(part.attributes.COLOR_0);
+    const [indices, indexCount, indexType] = data(part.indices);
+    const base = result.positions.length / 3;
+    for (let i = 0; i < count; i++) {
+      for (let axis = 0; axis < 3; axis++) {
+        result.positions.push(bytes.readFloatLE(positions + i * 12 + axis * 4));
+        result.normals.push(bytes.readFloatLE(normals + i * 12 + axis * 4));
+      }
+      result.colors.push(...bytes.subarray(colors + i * 4, colors + i * 4 + 4));
     }
-    result.colors.push(...bytes.subarray(colors + i * 4, colors + i * 4 + 4));
-  }
-  for (let i = 0; i < indexCount; i++) {
-    result.indices.push(indexType === 5123 ? bytes.readUInt16LE(indices + i * 2) : bytes.readUInt32LE(indices + i * 4));
+    for (let i = 0; i < indexCount; i++) {
+      result.indices.push(base + (indexType === 5123 ? bytes.readUInt16LE(indices + i * 2) : bytes.readUInt32LE(indices + i * 4)));
+    }
   }
   return result;
 }
@@ -363,7 +389,21 @@ function shelter(name, width, depth, color, height, style) {
   const yard = mesh("Patio y cerca");
   box(yard, 0, 0, 0, width, .11, depth, palette.grass);
   fence(yard, 0, 0, width, depth, 4);
-  return [yard, building(name, width * .53, depth * .38, height, height * .52, color, style)];
+  const houseWidth = Math.max(width * .53, depth * .38);
+  const houseDepth = Math.min(width * .53, depth * .38);
+  const cornerBuilding = building(name, houseWidth, houseDepth, height, height * .52, color, style);
+  let west = Infinity, north = Infinity;
+  for (let index = 0; index < cornerBuilding.positions.length; index += 3) {
+    west = Math.min(west, cornerBuilding.positions[index]);
+    north = Math.min(north, cornerBuilding.positions[index + 2]);
+  }
+  const inset = Math.min(.8, width * .05, depth * .05);
+  for (let index = 0; index < cornerBuilding.positions.length; index += 3) {
+    cornerBuilding.positions[index] = -width / 2 + inset + (cornerBuilding.positions[index] - west) / 3;
+    cornerBuilding.positions[index + 1] /= 3;
+    cornerBuilding.positions[index + 2] = -depth / 2 + inset + (cornerBuilding.positions[index + 2] - north) / 3;
+  }
+  return [yard, cornerBuilding];
 }
 
 const house = building("Casa de madera azul celeste", 13, 10, 5.4, 3.45, palette.house, "barn");
@@ -385,9 +425,9 @@ fence(farm, 0, 0, 110, 98, 13, true);
 curvedRoad(farm, [[0, 50], [0, 35], [-2, 21], [-7, 6], [-12, -3], [-25, -13], [-43, -22], [-56, -25]], 6);
 curvedRoad(farm, [[-7, 6], [2, 1], [12, -5], [18, -7], [31, -6]], 4.5);
 place(farm, house, 20, -16);
-place(farm, pig[1], -22, 1, -.17);
-place(farm, chicken[1], 37, -9, .12);
-place(farm, stable[1], 30, 26);
+place(farm, pig[1], -21.5, 7.5);
+place(farm, chicken[1], 37, -9);
+place(farm, stable[1], 32.5, 39.5);
 fence(farm, 32, 27, 29, 25, 5);
 fence(farm, -24, 2, 15, 14, 4);
 const fields = [
@@ -549,11 +589,18 @@ function dockSeedling() {
 const animalFarm = mesh("Granja de animales");
 box(animalFarm, 0, -.45, 0, 24, .45, 22, palette.grass);
 fence(animalFarm, 0, 0, 23, 21, 3.5);
-place(animalFarm, chicken[1], 0, -4);
+place(animalFarm, chicken[1], -2, -1);
 for (const [x, z] of [[-4, 3], [2, 7], [3, 2], [5, 6]]) place(animalFarm, chickenModel, x, z, z);
 
+const pigPen = mesh("Cerditos en movimiento");
+for (const [x, z] of [[-4, 3], [1, 5], [4, 1]]) place(pigPen, pigModel, x, z, z * 17);
+const chickenPen = mesh("Pollos en movimiento");
+for (const [x, z] of [[-4, 3], [2, 7], [3, 2], [5, 6]]) place(chickenPen, chickenModel, x, z, z * 13);
+const cattlePen = mesh("Reses en movimiento");
+for (const [x, z] of [[-7, 2], [6, 8], [-3, 13]]) place(cattlePen, cowModel, x, z, z * 11);
+
 const models = {
-  "casa-finca": [house], "corral-cerdos": pig, gallinero: chicken, "establo-res": stable, "lote-listo": [soil],
+  "casa-finca": [house], "corral-cerdos": [...pig, pigPen], gallinero: [...chicken, chickenPen], "establo-res": [...stable, cattlePen], "lote-listo": [soil],
   "planta-sembrada": [crops], granja: [farm], "granja-animales": [animalFarm],
   ...Object.fromEntries(Object.entries(buildLandOperations({
     mesh, triangle, quad, box, building, fence, tree, pond, field, place, shade, palette, house,

@@ -9,7 +9,7 @@ import { LngLat, type Map as MapLibre, type MapMouseEvent } from "maplibre-gl";
 import {
   area, createFarm, emptyLand, farmBoundary, farmContainsPoint, farmNumber, farmPlacementFeatures, farmsIntersect, farmsOverlap, farmStructureError, FARM_PLACEMENT_HEIGHT,
   findPlot, animalStructureFootprint, farmBoundaryClearance, farmContainsFootprint, farmHouseFootprint, farmHousePlacementError, footprintPlacementFeatures, fromFarmMeters, improvements, landFeatures, livestock, lotPlacementFeatures, nextFarmNumber, plotAt, plotByNumber, resizeFarmBoundary, toFarmMeters, toMeters, transformFarmGeometry, validateAnimalArea, validatePlot,
-  fertilizers, plantingMethods, type Coordinate, type ExportStage, type Fertilizer, type Farm, type FarmStructure, type Harvest, type Land, type LandResource, type LivestockBuild, type Planting, type Plot,
+  cropCycles, fertilizers, plantingMethods, type Coordinate, type ExportStage, type Fertilizer, type Farm, type FarmStructure, type Harvest, type Land, type LandResource, type LivestockBuild, type Planting, type Plot,
 } from "./land-model";
 import { addFarmScene, readFarmRelief } from "./land-farm-scene";
 import styles from "./land-workspace.module.css";
@@ -62,7 +62,7 @@ const animalEconomy: Record<LivestockBuild["id"], { feed: number; sale: number; 
   cattle: { feed: 85000, sale: 360000, product: "carne de res" },
 };
 const chickenMeatSale = 22000;
-const cropChoices = ["Aguacate", "Banano", "Cacao", "Café", "Cítricos", "Mango", "Maracuyá", "Piña", "Plátano", "Uchuva"];
+const cropChoices = cropCycles.map((crop) => crop.name);
 const harvestQuantities = [25, 50, 100, 250];
 const money = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
 const number = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
@@ -422,12 +422,13 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     }
     setPendingFocusDelete(false);
     setMessage("");
-    onFocusLimitChange(80);
+    const detailedAsset = asset.kind === "animal" || asset.kind === "plot";
+    onFocusLimitChange(detailedAsset ? 70 : 80);
     const target = new LngLat(asset.center[0], asset.center[1]);
     const pitch = 50;
     const focusHeight = asset.kind === "farm" && owner
       ? Math.max(180, Math.max(owner.width ?? 100, owner.depth ?? 100) * 2.5)
-      : asset.kind === "house" ? 150 : 110;
+      : asset.kind === "house" ? 150 : detailedAsset ? 92 : 110;
     const { zoom } = native.calculateCameraOptionsFromTo(target, focusHeight / Math.cos(pitch * Math.PI / 180), target, 0);
     const compactViewport = native.getCanvas().clientWidth < 620;
     native.flyTo({ center: asset.center, zoom: typeof zoom === "number" ? Math.min(native.getMaxZoom(), zoom) : native.getMaxZoom(), pitch,
@@ -512,8 +513,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         if (below + scaledHeight <= canvas.clientHeight - safeBottom) top = below;
         else if (above >= safeTop) top = above;
         else {
-          // The focus camera is framed wide enough to leave either a side or a
-          // vertical slot; keep the menu in the free slot instead of covering the asset.
+          // On a tight view, clamp the controls to the visible edge.
           left = Math.max(8, Math.min(bounds.left, canvas.clientWidth - scaledWidth - 8));
           top = Math.max(safeTop, Math.min(bounds.bottom + 8, canvas.clientHeight - scaledHeight - safeBottom));
         }
@@ -738,17 +738,21 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     if (!tool) return;
     const menu = submenu.current;
     const button = dock.current?.querySelector('button[aria-expanded="true"]');
-    if (!menu || !button) return;
+    const container = menu?.offsetParent;
+    if (!menu || !button || !container) return;
     const position = () => {
       const anchor = button.getBoundingClientRect();
-      const viewer = menu.offsetParent?.getBoundingClientRect();
-      if (!viewer) return;
-      const left = anchor.right - viewer.left + 9;
+      const viewer = container.getBoundingClientRect();
+      const edge = 12;
+      const safeTop = Math.min(72, Math.floor(viewer.height / 3));
+      const preferredWidth = Math.min(190, Math.max(0, viewer.width - edge * 2));
+      const left = Math.max(edge, Math.min(anchor.right - viewer.left + 9, viewer.width - edge - preferredWidth));
       menu.style.left = left + "px";
       const label = button.querySelector("small");
       if (label) menu.style.setProperty("--land-tool-label-size", getComputedStyle(label).fontSize);
-      menu.style.maxWidth = Math.max(0, viewer.width - left - 12) + "px";
-      const bottom = viewer.bottom - 12;
+      menu.style.maxWidth = Math.max(0, viewer.width - left - edge) + "px";
+      menu.style.setProperty("--land-menu-room", Math.max(0, viewer.height - safeTop - edge) + "px");
+      const bottom = viewer.bottom - edge;
       const menuHeight = menu.offsetHeight;
       const lastLotAction = tool === "lot" && submenuPage === "root"
         ? menu.querySelector<HTMLElement>(":scope > button:last-of-type") : null;
@@ -756,12 +760,13 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         ? lastLotAction.getBoundingClientRect().top + lastLotAction.offsetHeight / 2 - menu.getBoundingClientRect().top : null;
       const top = lastLotCenter !== null ? anchor.top + anchor.height / 2 - lastLotCenter
         : anchor.top + menuHeight <= bottom ? anchor.top : anchor.bottom - menuHeight;
-      menu.style.top = Math.max(72, Math.min(top - viewer.top, bottom - viewer.top - menuHeight)) + "px";
+      menu.style.top = Math.max(safeTop, Math.min(top - viewer.top, bottom - viewer.top - menuHeight)) + "px";
     };
     position();
     const observer = new ResizeObserver(position);
     observer.observe(menu);
     observer.observe(button);
+    observer.observe(container);
     window.addEventListener("resize", position);
     return () => {
       observer.disconnect();
@@ -2441,6 +2446,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         <div className={styles.optionButtons}>{cropChoices.map((crop) => <button className={plantChoice === crop ? styles.optionSelected : ""} key={crop} type="button" onClick={() => setPlantChoice(crop)}>{crop}</button>)}</div>
         <p>Método de siembra</p>
         <div className={styles.optionButtons}>{plantingMethods.map((method) => <button className={plantMethod === method ? styles.optionSelected : ""} key={method} type="button" onClick={() => setPlantMethod(method)}>{method}</button>)}</div>
+        {plantChoice && <p>Primera cosecha estimada: {cropCycles.find((crop) => crop.name === plantChoice)?.months} desde el establecimiento en campo. La semilla puede tardar más; también influyen variedad, clima y manejo.</p>}
         <button type="button" disabled={!plantChoice} onClick={() => plantChoice && plantSelected(plantChoice)}>Sembrar {plantChoice ?? ""}</button>
       </>}
       {mapAction === "fertilizer" && selected?.crop && <>
@@ -2558,7 +2564,11 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     </section>}
 
     {menuAnchor && createPortal(
-      <nav className={`${viewerStyles.quickMenu} ${viewerStyles.quickMenuSatellites} ${viewerStyles.quickMenuLand}`} aria-label="Menú de Land">
+      <nav className={`${viewerStyles.quickMenu} ${viewerStyles.quickMenuSatellites} ${viewerStyles.quickMenuLand} ${styles.landTopMenu}`} aria-label="Menú de Land">
+        <div className={styles.landMenuHeading}>
+          <div><small>SYMMETRY LAND · FINCA ACTIVA</small><strong>Centro de gestión</strong></div>
+          <span><i /> VISOR 3D</span>
+        </div>
         {panels.map((name) => <button key={name} type="button" onClick={() => openPanel(name)}>
           <small>{name}</small>
           <span className={viewerStyles.quickBubbleIcon} aria-hidden="true">

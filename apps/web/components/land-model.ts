@@ -18,6 +18,25 @@ export const reliefOffsets = [-50, -25, 0, 25, 50] as const;
 export const FARM_PLACEMENT_HEIGHT = 458;
 export const plantingMethods = ["Semilla", "Plántula", "Esqueje"] as const;
 export type Planting = { method: (typeof plantingMethods)[number]; date: string };
+export const cropCycles = [
+  { name: "Aguacate", months: "3–5 años", days: 1460, height: 2.1 },
+  { name: "Banano", months: "9–12 meses", days: 320, height: 2.25 },
+  { name: "Cacao", months: "20–48 meses", days: 1035, height: 1.8 },
+  { name: "Café", months: "24–36 meses", days: 910, height: 1.35 },
+  { name: "Cítricos", months: "3–5 años", days: 1460, height: 1.9 },
+  { name: "Mango", months: "3–5 años", days: 1460, height: 2.15 },
+  { name: "Maracuyá", months: "6–8 meses", days: 210, height: 1.55 },
+  { name: "Piña", months: "14–18 meses", days: 487, height: .9 },
+  { name: "Plátano", months: "10–18 meses", days: 426, height: 2.1 },
+  { name: "Uchuva", months: "4–5 meses", days: 137, height: 1.1 },
+] as const;
+export function cropGrowth(crop: string, plantedOn?: string, now = Date.now()) {
+  const cycle = cropCycles.find((item) => item.name === crop);
+  if (!cycle || !plantedOn) return { days: 0, fraction: 0, ready: false, cycle };
+  const plantedAt = Date.parse(plantedOn + "T12:00:00");
+  const days = Number.isFinite(plantedAt) ? Math.max(0, Math.floor((now - plantedAt) / 86400000)) : 0;
+  return { days, fraction: Math.min(1, days / cycle.days), ready: days >= cycle.days, cycle };
+}
 export const fertilizers = [
   { id: "compost", name: "Compost", use: "Aporta materia orgánica al suelo.", effect: "Suelo enriquecido" },
   { id: "nitrogen", name: "Nitrogenado", use: "Apoya el crecimiento de hojas y tallos.", effect: "Crecimiento reforzado" },
