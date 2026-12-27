@@ -1,5 +1,6 @@
 import { MercatorCoordinate, type CustomLayerInterface, type Map as MapLibre } from "maplibre-gl";
-import { animalStructureFootprint, cropGrowth, farmBoundary, farmContainsPoint, livestock, reliefHeight, sampleFarmRelief, toFarmMeters, toMeters, type Coordinate, type Farm, type FarmRelief, type FarmStructure, type LandResource, type LivestockBuild, type Plot } from "./land-model";
+import { animalStructureFootprint, cropGrowth, farmBoundary, fromFarmMeters, livestock, reliefHeight, sampleFarmRelief, toFarmMeters, toMeters, type Coordinate, type Farm, type FarmRelief, type FarmStructure, type LandResource, type LivestockBuild, type Plot } from "./land-model";
+import { placeLivestockShelter, planLivestockRoutes } from "./land-livestock-layout";
 import { loadLandModel, type MeshData } from "./land-map-models";
 
 type Vertex = [number, number, number];
@@ -14,6 +15,13 @@ const animalModels: Record<LivestockBuild["id"], string> = {
   chickens: "animal-pollo",
   pigs: "animal-cerdo",
   cattle: "animal-res",
+};
+type AnimalJoint = { pivot: [number, number, number]; axis: "x" | "y" | "z"; angle: number };
+type AnimalRig = { parts: number; head: number; headPivot: Vertex; upperLegs: number[]; kneeHeights?: number[]; tail?: number; tailPivot?: Vertex; wings?: number[]; legs: Vertex[] };
+const animalRigs: Record<LivestockBuild["id"], AnimalRig> = {
+  cattle: { parts: 7, head: 1, headPivot: [.72, 1.30, 0], upperLegs: [2, 3, 4, 5], kneeHeights: [.48, .48, .45, .45], tail: 6, tailPivot: [-.98, 1.28, 0], legs: [[.68, .88, -.30], [.68, .88, .30], [-.75, .82, -.29], [-.75, .82, .29]] },
+  pigs: { parts: 7, head: 1, headPivot: [.48, .70, 0], upperLegs: [2, 3, 4, 5], tail: 6, tailPivot: [-.70, .75, 0], legs: [[-.48, .52, -.24], [-.48, .52, .24], [.48, .52, -.24], [.48, .52, .24]] },
+  chickens: { parts: 7, head: 1, headPivot: [.10, .43, 0], upperLegs: [5, 6], wings: [2, 3], tail: 4, tailPivot: [-.20, .42, 0], legs: [[-.02, .20, -.075], [-.02, .20, .075]] },
 };
 
 function farmSurfaceChanged(previous: Farm | undefined, next: Farm | undefined) {
@@ -52,10 +60,24 @@ layout(location=0) in vec3 p;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec3 color;
 uniform mat4 transform;
+uniform float chewAmount;
+uniform vec3 kneeBend;
 out vec3 lit;
 void main() {
-  gl_Position = transform * vec4(p, 1.);
-  float light = .54 + .52 * max(0., dot(normal, normalize(vec3(-.42,.83,.32))));
+  // Move the lower muzzle inside the sculpted surface during chewing.
+  // The falling influence keeps the upper muzzle and cheeks continuous.
+  float jaw = chewAmount * smoothstep(1.13, 1.56, p.x) * (1. - smoothstep(1.02, 1.18, p.y));
+  vec3 position = p + vec3(.019, -.052, 0.) * jaw;
+  vec3 poseNormal = normal;
+  if (kneeBend.z != 0.) {
+    float angle = kneeBend.z * (1. - smoothstep(kneeBend.y - .09, kneeBend.y + .085, p.y));
+    float c = cos(angle), s = sin(angle);
+    mat2 turn = mat2(c, s, -s, c);
+    position.xy = kneeBend.xy + turn * (position.xy - kneeBend.xy);
+    poseNormal.xy = turn * poseNormal.xy;
+  }
+  gl_Position = transform * vec4(position, 1.);
+  float light = .54 + .52 * max(0., dot(poseNormal, normalize(vec3(-.42,.83,.32))));
   lit = pow(clamp(color * light, 0., 1.), vec3(.4545));
 }`;
 const fragment = `#version 300 es
@@ -453,7 +475,7 @@ function parcelGeometry(gl: WebGL2RenderingContext, map: MapLibre, farm: Farm, r
   return { relief, ground: upload(gl, ground), fence: upload(gl, fence) };
 }
 
-function animalFootprintGeometry(gl: WebGL2RenderingContext, map: MapLibre, farm: Farm, points: Coordinate[], baseElevation: number): { ground: Geometry; fence: Geometry } {
+function animalFootprintGeometry(gl: WebGL2RenderingContext, map: MapLibre, farm: Farm, points: Coordinate[], baseElevation: number, kind: LivestockBuild["id"]): { ground: Geometry; fence: Geometry } {
   const polygon = points.map((point) => toMeters(farm, point));
   const triangles = triangulate(polygon);
   const minEast = Math.min(...polygon.map(([east]) => east)), maxEast = Math.max(...polygon.map(([east]) => east));
@@ -474,10 +496,13 @@ function animalFootprintGeometry(gl: WebGL2RenderingContext, map: MapLibre, farm
   };
   const groundData: number[] = [];
   const fenceData: number[] = [];
-  // Linear RGB equivalent of the wet-wood brown #412b19 after the shader's gamma step.
-  const soil: Vertex = [.053, .023, .006];
+  const bedding: Vertex = kind === "chickens" ? [.22, .15, .065] : kind === "cattle" ? [.12, .074, .031] : [.075, .037, .016];
+  const hay: Vertex = kind === "chickens" ? [.42, .29, .105] : [.30, .19, .062];
   for (let east = minEast; east < maxEast; east += 2.5) for (let north = minNorth; north < maxNorth; north += 2.5) {
     const nextEast = Math.min(maxEast, east + 2.5), nextNorth = Math.min(maxNorth, north + 2.5);
+    const noise = Math.sin(east * 12.9898 + north * 78.233) * 43758.5453;
+    const variation = .78 + (noise - Math.floor(noise)) * .4;
+    const soil: Vertex = [bedding[0] * variation, bedding[1] * variation, bedding[2] * variation];
     for (let index = 0; index < triangles.length; index += 3) {
       const source = [polygon[triangles[index]], polygon[triangles[index + 1]], polygon[triangles[index + 2]]] as Array<[number, number]>;
       const clipped = clipToRect(source, east, nextEast, north, nextNorth);
@@ -486,6 +511,24 @@ function animalFootprintGeometry(gl: WebGL2RenderingContext, map: MapLibre, farm
       for (let point = 1; point < clipped.length - 1; point++)
         appendTriangle(groundData, first, vertexAt(clipped[point][0], clipped[point][1]), vertexAt(clipped[point + 1][0], clipped[point + 1][1]), soil);
     }
+  }
+  // Fine, scattered bedding marks give the pen a stable-and-straw surface instead
+  // of a flat brown plate. Each little straw fleck follows the parcel's terrain.
+  for (let east = minEast + .4; east < maxEast; east += 1.15) for (let north = minNorth + .4; north < maxNorth; north += 1.15) {
+    const seed = Math.sin(east * 39.7 + north * 11.3) * 15731.743;
+    const random = seed - Math.floor(seed);
+    if (random < (kind === "pigs" ? .28 : .48)) continue;
+    const x = east + (random - .5) * .65, z = north + (Math.cos(seed * 4.7) * .5);
+    const length = .24 + random * .28, angle = seed * 2.1;
+    const across = Math.sin(angle) * .025, along = Math.cos(angle) * .025;
+    const dx = Math.cos(angle) * length * .5, dz = Math.sin(angle) * length * .5;
+    const fleck = [[x - dx - across, z - dz + along], [x - dx + across, z - dz - along],
+      [x + dx + across, z + dz - along], [x + dx - across, z + dz + along]] as Array<[number, number]>;
+    if (!fleck.every(([px, pz]) => insidePolygon(polygon, px, pz))) continue;
+    const points3d = fleck.map(([px, pz]) => { const vertex = vertexAt(px, pz); return [vertex[0], vertex[1] + .035, vertex[2]] as Vertex; });
+    const color = hay.map((channel) => channel * (.85 + random * .3)) as Vertex;
+    appendTriangle(groundData, points3d[0], points3d[1], points3d[2], color);
+    appendTriangle(groundData, points3d[0], points3d[2], points3d[3], color);
   }
   for (let index = 0; index < polygon.length; index++) {
     const [fromEast, fromNorth] = polygon[index], [toEast, toNorth] = polygon[(index + 1) % polygon.length];
@@ -582,6 +625,28 @@ function localMatrix(source: Matrix, center: Coordinate, height: number, scaleEa
   return result;
 }
 
+function rotateAtJoint(base: Float32Array, joint?: AnimalJoint) {
+  if (!joint || Math.abs(joint.angle) < .0001) return base;
+  const [px, py, pz] = joint.pivot;
+  const cosine = Math.cos(joint.angle), sine = Math.sin(joint.angle);
+  const rotation = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  if (joint.axis === "x") { rotation[5] = cosine; rotation[6] = sine; rotation[9] = -sine; rotation[10] = cosine; }
+  else if (joint.axis === "y") { rotation[0] = cosine; rotation[2] = -sine; rotation[8] = sine; rotation[10] = cosine; }
+  else { rotation[0] = cosine; rotation[1] = sine; rotation[4] = -sine; rotation[5] = cosine; }
+  const rotatedPivot = [rotation[0] * px + rotation[4] * py + rotation[8] * pz,
+    rotation[1] * px + rotation[5] * py + rotation[9] * pz,
+    rotation[2] * px + rotation[6] * py + rotation[10] * pz];
+  rotation[12] = px - rotatedPivot[0]; rotation[13] = py - rotatedPivot[1]; rotation[14] = pz - rotatedPivot[2];
+  const result = new Float32Array(16);
+  for (let column = 0; column < 4; column++) for (let row = 0; row < 4; row++) {
+    result[column * 4 + row] = base[row] * rotation[column * 4]
+      + base[4 + row] * rotation[column * 4 + 1]
+      + base[8 + row] * rotation[column * 4 + 2]
+      + base[12 + row] * rotation[column * 4 + 3];
+  }
+  return result;
+}
+
 export function addFarmScene(map: MapLibre) {
   let farms: Farm[] = [];
   let plots: Plot[] = [];
@@ -596,9 +661,15 @@ export function addFarmScene(map: MapLibre) {
   let vao: WebGLVertexArrayObject | null = null;
   let transform: WebGLUniformLocation | null = null;
   let opacity: WebGLUniformLocation | null = null;
+  let chewAmount: WebGLUniformLocation | null = null;
+  let kneeBend: WebGLUniformLocation | null = null;
   const parcels = new Map<string, Parcel>();
   const plotSurfaces = new Map<string, PlotSurface>();
   const structureFootprints = new Map<string, { ground: Geometry; fence: Geometry }>();
+  const penLayouts = new Map<string, {
+    shelter: NonNullable<ReturnType<typeof placeLivestockShelter>>;
+    routes: ReturnType<typeof planLivestockRoutes>;
+  } | null>();
   const buildings = new Map<string, MeshData>();
   const pending = new Set<string>();
   const controller = new AbortController();
@@ -637,6 +708,8 @@ export function addFarmScene(map: MapLibre) {
       vao = gl.createVertexArray();
       transform = gl.getUniformLocation(program, "transform");
       opacity = gl.getUniformLocation(program, "opacity");
+      chewAmount = gl.getUniformLocation(program, "chewAmount");
+      kneeBend = gl.getUniformLocation(program, "kneeBend");
       request("casa-finca");
     },
     render(_context, args) {
@@ -658,10 +731,14 @@ export function addFarmScene(map: MapLibre) {
       context.blendFunc(context.ONE, context.ONE_MINUS_SRC_ALPHA);
       context.enable(context.DEPTH_TEST);
       context.depthFunc(context.LEQUAL);
-      function draw(mesh: Geometry, center: Coordinate, elevation: number, alpha = 1, scaleEast = 1, scaleNorth = 1, modelOrigin?: number[], terrainOverlay = false, bearing = 0) {
+      function draw(mesh: Geometry, center: Coordinate, elevation: number, alpha = 1, scaleEast = 1, scaleNorth = 1, modelOrigin?: number[], terrainOverlay = false, bearing = 0, joint?: AnimalJoint | AnimalJoint[], chew = 0, knee?: Vertex) {
         if (terrainOverlay) context.disable(context.DEPTH_TEST);
-        context.uniformMatrix4fv(transform, false, localMatrix(matrix, center, elevation, scaleEast, scaleNorth, modelOrigin, bearing));
+        const base = localMatrix(matrix, center, elevation, scaleEast, scaleNorth, modelOrigin, bearing);
+        const articulated = Array.isArray(joint) ? joint.reduce<Float32Array>((result, item) => rotateAtJoint(result, item), base) : rotateAtJoint(base, joint);
+        context.uniformMatrix4fv(transform, false, articulated);
         context.uniform1f(opacity, alpha);
+        context.uniform1f(chewAmount, chew);
+        context.uniform3f(kneeBend, knee?.[0] ?? 0, knee?.[1] ?? 0, knee?.[2] ?? 0);
         context.depthMask(alpha === 1 && !terrainOverlay);
         context.bindBuffer(context.ARRAY_BUFFER, mesh.buffer);
         for (let attribute = 0; attribute < 3; attribute++) {
@@ -716,49 +793,89 @@ export function addFarmScene(map: MapLibre) {
           if (bounds.contains(building.location) || points.some((point) => bounds.contains(point))) visibleAnimals.push({ farm, structure: building });
           let footprint = structureFootprints.get(footprintKey);
           if (!footprint) {
-            footprint = animalFootprintGeometry(context, map, farm, points, farmElevation ?? elevation ?? 0);
+            footprint = animalFootprintGeometry(context, map, farm, points, farmElevation ?? elevation ?? 0, spec.id);
             structureFootprints.set(footprintKey, footprint);
           }
           if (elevation !== null) {
             draw(footprint.ground, farm.center, farmElevation ?? elevation, 1, 1, 1, undefined, true);
             draw(footprint.fence, farm.center, farmElevation ?? elevation);
           }
-          if (mesh && elevation !== null) {
-            const localPoints = points.map((point) => toFarmMeters(farm, point));
-            const localWidth = Math.max(...localPoints.map(([east]) => east)) - Math.min(...localPoints.map(([east]) => east));
-            const localDepth = Math.max(...localPoints.map(([, north]) => north)) - Math.min(...localPoints.map(([, north]) => north));
-            draw(mesh, building.location, elevation + .16, 1, localWidth / spec.width, localDepth / spec.depth,
-              [mesh.center[0], mesh.center[1] - mesh.size[1] / 2, mesh.center[2]], false, farm.bearing ?? 0);
+          if (!mesh || elevation === null) continue;
+          if (!penLayouts.has(footprintKey)) {
+            const polygon = points.map((point) => toFarmMeters(farm, point));
+            const shelter = placeLivestockShelter(polygon, spec, [mesh.size[0], mesh.size[2]]);
+            penLayouts.set(footprintKey, shelter
+              ? { shelter, routes: planLivestockRoutes(polygon, spec.id, shelter, building.soldAnimals ?? 0) }
+              : null);
           }
-          if (elevation !== null) {
-            const body = buildings.get(animalModels[spec.id]);
-            const [originEast, originNorth] = toMeters(farm, building.location);
-            const angle = (farm.bearing ?? 0) * Math.PI / 180;
-            const rotated = points.map((point) => {
-              const [east, north] = toMeters(farm, point);
-              return [east * Math.cos(angle) + north * Math.sin(angle), -east * Math.sin(angle) + north * Math.cos(angle)];
-            });
-            const width = Math.max(...rotated.map(([across]) => across)) - Math.min(...rotated.map(([across]) => across));
-            const depth = Math.max(...rotated.map(([, along]) => along)) - Math.min(...rotated.map(([, along]) => along));
-            const spacing = spec.id === "chickens" ? 2.5 : spec.id === "pigs" ? 5 : 8;
-            const count = Math.min(16, Math.max(2, Math.floor(depth / spacing)));
-            const visibleCount = Math.max(0, count * 2 - (building.soldAnimals ?? 0));
-            let placed = 0;
-            const reliefBase = farm.relief ? farmReliefElevation(farm, 0, 0, exaggeration) : 0;
-            for (const side of [-1, 1]) for (let index = 0; index < count; index++) {
-              if (placed++ >= visibleCount) continue;
-              const phase = performance.now() / 1700 + placed * 1.8;
-              const across = side * width * .28 + Math.sin(phase * .73) * Math.min(1.1, width * .055);
-              const along = (index - (count - 1) / 2) * depth / (count + 1) + Math.sin(phase) * Math.min(1.9, depth * .075);
-              const east = originEast + across * Math.cos(angle) - along * Math.sin(angle);
-              const north = originNorth + across * Math.sin(angle) + along * Math.cos(angle);
-              const position = coordinateAtMeters(farm, east, north);
-              if (!farmContainsPoint({ ...farm, boundary: points }, position)) continue;
-              const ground = farm.relief && farmElevation !== null
-                ? farmReliefElevation(farm, east, north, exaggeration) + farmElevation - reliefBase
-                : terrainElevation(map, farm, position);
-              if (body && ground !== null) draw(body, position, ground + .08 + Math.abs(Math.sin(phase)) * .035, 1, 1, 1,
-                [body.center[0], body.center[1] - body.size[1] / 2, body.center[2]], false, (farm.bearing ?? 0) + Math.cos(phase) * 8);
+          const plan = penLayouts.get(footprintKey);
+          if (!plan) continue;
+          const reliefBase = farm.relief ? farmReliefElevation(farm, 0, 0, exaggeration) : 0;
+          function penGround(point: Coordinate) {
+            if (!farm.relief || farmElevation === null) return terrainElevation(map, farm, point);
+            const [east, north] = toMeters(farm, point);
+            return farmReliefElevation(farm, east, north, exaggeration) + farmElevation - reliefBase;
+          }
+          const { shelter, routes } = plan;
+          const shelterPosition = fromFarmMeters(farm, ...shelter.center);
+          const shelterGround = penGround(shelterPosition);
+          if (shelterGround !== null) {
+            draw(mesh, shelterPosition, shelterGround + .25, 1, shelter.widthScale, shelter.depthScale,
+              [mesh.center[0], mesh.center[1] - mesh.size[1] / 2, mesh.center[2]], false, -(farm.bearing ?? 0));
+          }
+          if (routes.length) {
+            const rig = animalRigs[spec.id];
+            const model = animalModels[spec.id];
+            const seconds = performance.now() / 1000;
+            const strideOffsets = spec.id === "chickens" ? [0, .5] : [0, .5, .72, .22];
+            for (const [animalId, walk] of routes.entries()) {
+              const activity = (seconds * .11 + animalId * .173) % 1;
+              const walkProgress = Math.min(1, activity / .35);
+              const stride = walk.eastRadius > 0 ? Math.sin(walkProgress * Math.PI) : 0;
+              const route = Math.PI * (1 - Math.cos(walkProgress * Math.PI));
+              const across = walk.center[0] + walk.direction * Math.sin(route) * walk.eastRadius;
+              const along = walk.center[1] - Math.cos(route) * walk.northRadius;
+              const facing = walk.eastRadius > 0
+                ? Math.atan2(Math.sin(route) * walk.northRadius, walk.direction * Math.cos(route) * walk.eastRadius) * 180 / Math.PI
+                : walk.direction < 0 ? 180 : 0;
+              const heading = -(farm.bearing ?? 0) - facing;
+              const feedingProgress = Math.max(0, Math.min(1, (activity - .46) / .37));
+              const feeding = Math.sin(feedingProgress * Math.PI) ** 2;
+              const gait = route * (spec.id === "chickens" ? 5 : 4);
+              const position = fromFarmMeters(farm, across, along);
+              const ground = penGround(position);
+              if (ground === null) continue;
+              for (let part = 0; part < rig.parts; part++) {
+                const mesh = buildings.get(model + "#" + part);
+                if (!mesh) continue;
+                let joint: AnimalJoint | AnimalJoint[] | undefined;
+                let chew = 0;
+                let knee: Vertex | undefined;
+                const upperIndex = rig.upperLegs.indexOf(part);
+                const wingIndex = rig.wings?.indexOf(part) ?? -1;
+                if (upperIndex >= 0) {
+                  const phase = gait + strideOffsets[upperIndex] * Math.PI * 2;
+                  const leg = rig.legs[upperIndex];
+                  joint = { pivot: leg, axis: "z", angle: Math.sin(phase) * stride * (spec.id === "chickens" ? .45 : .34) };
+                  if (rig.kneeHeights) knee = [leg[0] + .025, rig.kneeHeights[upperIndex], -Math.max(0, Math.sin(phase)) * stride * .52];
+                } else if (part === rig.head) {
+                  const peck = spec.id === "chickens" ? Math.max(0, Math.sin(seconds * 9.5 + animalId)) ** 3 : 1;
+                  const reach = spec.id === "cattle" ? .87 : spec.id === "pigs" ? .61 : .79;
+                  const tilt: AnimalJoint = { pivot: rig.headPivot, axis: "z", angle: -feeding * peck * reach + Math.sin(seconds * 2.6 + animalId) * .036 };
+                  const glance: AnimalJoint = { pivot: rig.headPivot, axis: "y", angle: Math.sin(seconds * .75 + animalId) * .12 * (1 - feeding) };
+                  joint = [glance, tilt];
+                  if (spec.id === "cattle") {
+                    chew = (.5 + .5 * Math.sin(seconds * 7 + animalId)) * (.26 + feeding * .65);
+                  }
+                } else if (part === rig.tail && rig.tailPivot) {
+                  const flick = Math.pow(Math.max(0, Math.sin(seconds * 2.2 + animalId * 1.7)), 6) * .28;
+                  joint = { pivot: rig.tailPivot, axis: "y", angle: Math.sin(seconds * 2.8 + animalId * 1.3) * .16 + flick };
+                } else if (wingIndex >= 0) {
+                  const sideWing = wingIndex === 0 ? -1 : 1;
+                  joint = { pivot: [0, .32, sideWing * .16], axis: "x", angle: Math.sin(seconds * 2.1 + animalId) * .045 + Math.max(0, Math.sin(seconds * 1.7 + animalId * 2)) * .10 };
+                }
+                draw(mesh, position, ground + .25, 1, 1, 1, undefined, false, heading, joint, chew, knee);
+              }
             }
           }
         }
@@ -766,7 +883,7 @@ export function addFarmScene(map: MapLibre) {
       if (visibleAnimals.length && !animationTimer) animationTimer = setTimeout(() => {
         animationTimer = undefined;
         map.triggerRepaint();
-      }, 110);
+      }, 50);
       if (dirtyPlotSurfaces.size) {
         for (const id of dirtyPlotSurfaces) {
           const previous = plotSurfaces.get(id);
@@ -786,13 +903,22 @@ export function addFarmScene(map: MapLibre) {
       if (currentPreview) {
         const mesh = buildings.get(currentPreview.build.model + "#1");
         const owner = farms.find((farm) => farm.id === currentPreview.farmId);
-        const elevation = owner && currentPreview.location.every(Number.isFinite) ? terrainElevation(map, owner, currentPreview.location) : null;
-        if (mesh && elevation !== null) {
-          const spec = livestock.find((item) => item.id === currentPreview.build.id);
-          draw(mesh, currentPreview.location, elevation + .18, currentPreview.blocked ? .48 : .76,
-            currentPreview.build.width / (spec?.width ?? currentPreview.build.width),
-            currentPreview.build.depth / (spec?.depth ?? currentPreview.build.depth),
-            [mesh.center[0], mesh.center[1] - mesh.size[1] / 2, mesh.center[2]], false, owner?.bearing ?? 0);
+        const spec = livestock.find((item) => item.id === currentPreview.build.id);
+        if (mesh && owner && spec && currentPreview.location.every(Number.isFinite)) {
+          const [east, north] = toFarmMeters(owner, currentPreview.location);
+          const halfWidth = currentPreview.build.width / 2, halfDepth = currentPreview.build.depth / 2;
+          const polygon: Coordinate[] = [
+            [east - halfWidth, north - halfDepth], [east + halfWidth, north - halfDepth],
+            [east + halfWidth, north + halfDepth], [east - halfWidth, north + halfDepth],
+          ];
+          const shelter = placeLivestockShelter(polygon, spec, [mesh.size[0], mesh.size[2]]);
+          if (shelter) {
+            const position = fromFarmMeters(owner, ...shelter.center);
+            const elevation = terrainElevation(map, owner, position);
+            if (elevation !== null) draw(mesh, position, elevation + .25, currentPreview.blocked ? .48 : .76,
+              shelter.widthScale, shelter.depthScale,
+              [mesh.center[0], mesh.center[1] - mesh.size[1] / 2, mesh.center[2]], false, -(owner.bearing ?? 0));
+          }
         }
       }
       context.depthMask(true);
@@ -865,10 +991,16 @@ export function addFarmScene(map: MapLibre) {
         parcels.delete(farmId);
       }
       if (farmsChanged && gl) for (const footprint of structureFootprints.values()) { gl.deleteBuffer(footprint.ground.buffer); gl.deleteBuffer(footprint.fence.buffer); }
-      if (farmsChanged) structureFootprints.clear();
+      if (farmsChanged) {
+        structureFootprints.clear();
+        penLayouts.clear();
+      }
       for (const farm of farms) for (const building of farm.structures ?? []) {
         const spec = livestock.find((item) => item.id === building.kind);
-        if (spec) { request(spec.model, 1); request(animalModels[spec.id]); }
+        if (spec) {
+          request(spec.model, 1);
+          for (let part = 0; part < animalRigs[spec.id].parts; part++) request(animalModels[spec.id], part);
+        }
       }
       if (preview) request(preview.build.model, 1);
       map.triggerRepaint();
