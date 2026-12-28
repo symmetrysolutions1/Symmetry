@@ -2,6 +2,8 @@ import { MercatorCoordinate, type CustomLayerInterface, type Map as MapLibre } f
 import { animalStructureFootprint, cropGrowth, farmBoundary, fromFarmMeters, livestock, reliefHeight, sampleFarmRelief, toFarmMeters, toMeters, type Coordinate, type Farm, type FarmRelief, type FarmStructure, type LandResource, type LivestockBuild, type Plot } from "./land-model";
 import { advanceLivestockHerd, placeLivestockShelter, planLivestockHerd } from "./land-livestock-layout";
 import { loadLandModel, type MeshData } from "./land-map-models";
+import { forestMesh } from "./land-forest";
+import { scenerySource } from "./land-landscape";
 
 type Vertex = [number, number, number];
 type Geometry = Pick<MeshData, "buffer" | "vertices">;
@@ -675,6 +677,29 @@ export function addFarmScene(map: MapLibre) {
   const controller = new AbortController();
   let animationTimer: ReturnType<typeof setTimeout> | undefined;
   let growthTimer: ReturnType<typeof setTimeout> | undefined;
+  let forest: ResourceSurface | undefined;
+  let forestTimer: ReturnType<typeof setTimeout> | undefined;
+  let editingLandscape = false;
+
+  function clearForest() {
+    if (gl && forest) gl.deleteBuffer(forest.mesh.buffer);
+    forest = undefined;
+  }
+
+  // Build one static batch when tiles or camera change. Animal frames
+  // reuse the same buffer, without querying the vector tiles again.
+  function scheduleForest(event?: { type: string; sourceId?: string }) {
+    if (event?.type === "sourcedata" && event.sourceId !== scenerySource && event.sourceId !== "earth-dem") return;
+    if (forestTimer || editingLandscape || controller.signal.aborted) return;
+    forestTimer = setTimeout(() => {
+      forestTimer = undefined;
+      if (!gl || editingLandscape || map.isMoving() || controller.signal.aborted) return;
+      const batch = forestMesh(map, farms, resources, appendTriangle);
+      clearForest();
+      if (batch) forest = { center: batch.center, elevation: batch.elevation, mesh: upload(gl, batch.data) };
+      map.triggerRepaint();
+    }, 160);
+  }
 
   function retryResourceTerrain() {
     if (!terrainPending) return;
@@ -710,7 +735,7 @@ export function addFarmScene(map: MapLibre) {
       opacity = gl.getUniformLocation(program, "opacity");
       chewAmount = gl.getUniformLocation(program, "chewAmount");
       kneeBend = gl.getUniformLocation(program, "kneeBend");
-      request("casa-finca");
+      scheduleForest();
     },
     render(_context, args) {
       if (!gl || !program || !vao) return;
@@ -748,6 +773,7 @@ export function addFarmScene(map: MapLibre) {
         context.drawArrays(context.TRIANGLES, 0, mesh.vertices);
         if (terrainOverlay) context.enable(context.DEPTH_TEST);
       }
+      if (forest && !editingLandscape && map.getZoom() >= 15.5) draw(forest.mesh, forest.center, forest.elevation);
       const bounds = map.getBounds();
       for (const resource of resources) {
         if (!resource.points.some((point) => bounds.contains(point))
@@ -920,6 +946,10 @@ export function addFarmScene(map: MapLibre) {
     },
     onRemove() {
       controller.abort();
+      clearTimeout(forestTimer);
+      clearForest();
+      map.off("moveend", scheduleForest);
+      map.off("sourcedata", scheduleForest);
       if (animationTimer) clearTimeout(animationTimer);
       if (growthTimer) clearTimeout(growthTimer);
       if (!gl) return;
@@ -936,8 +966,16 @@ export function addFarmScene(map: MapLibre) {
     },
   };
   map.addLayer(layer);
+  map.on("moveend", scheduleForest);
+  map.on("sourcedata", scheduleForest);
   map.on("idle", retryResourceTerrain);
   return {
+    setEditingLandscape(editing: boolean) {
+      editingLandscape = editing;
+      if (editing) clearForest();
+      else scheduleForest();
+      map.triggerRepaint();
+    },
     updateResources(next: LandResource[]) {
       if (next === resources) return;
       const active = new Set(next);
@@ -947,6 +985,7 @@ export function addFarmScene(map: MapLibre) {
         resourceSurfaces.delete(resource);
       }
       resources = next;
+      scheduleForest();
       map.triggerRepaint();
     },
     update(next: Farm[], nextPlots: Plot[] = [], nextPreview?: { build: SceneBuild; location: Coordinate; blocked: boolean; farmId: string }, nextHousePreview?: { farmId: string; location: Coordinate }) {
@@ -973,6 +1012,8 @@ export function addFarmScene(map: MapLibre) {
         if (!nextFarms.has(farm.id)) for (const plot of nextPlots) if (plot.farmId === farm.id) dirtyPlotSurfaces.add(plot.id);
       }
       farms = next;
+      if (farms.length) request("casa-finca");
+      if (farmsChanged) scheduleForest();
       plots = nextPlots;
       preview = nextPreview;
       housePreview = nextHousePreview;

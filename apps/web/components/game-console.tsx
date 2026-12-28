@@ -8,6 +8,7 @@ import { loadMapLibre, type MapLibreMap } from "@/components/nature-viewers/fire
 import { LandWorkspace } from "./land-workspace";
 import { FARM_PLACEMENT_HEIGHT } from "./land-model";
 import { addLandGeography, setLandGeographyLabels } from "./land-geography";
+import { addLandscape } from "./land-landscape";
 import { ViewerAltitudeReadout } from "@/components/nature-viewers/viewer-altitude";
 import { addPlaceLabels, setPlaceLabelsVisibility } from "./explore-place-labels";
 import styles from "./game-console.module.css";
@@ -1370,7 +1371,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   const [selectedDepartment, setSelectedDepartment] = useState<DepartmentSelection | null>(initialDepartment);
   const [isFullMap, setIsFullMap] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [hillshadeVisible, setHillshadeVisible] = useState(false);
+  const [hillshadeVisible, setHillshadeVisible] = useState(initialScreen === "farm");
   const [placeLabelsVisible, setPlaceLabelsVisible] = useState(true);
   const [centerRequest, setCenterRequest] = useState<GlobeCenterRequest | null>(null);
   const [cityQuery, setCityQuery] = useState("");
@@ -1548,6 +1549,8 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
   useEffect(() => {
     if (screen !== "farm" || !mapElement.current || mapRef.current) return;
     let cancelled = false;
+    let disposeLandscape: (() => void) | undefined;
+    const imageryPaint = { "raster-fade-duration": 0, "raster-saturation": .26, "raster-contrast": -.08, "raster-brightness-min": .08 };
     let map: MapLibreMap | null = null;
     void (async () => {
       try {
@@ -1569,7 +1572,8 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
               "farm-imagery-base": { type: "raster", tiles: [WORLD_IMAGERY_TILES], tileSize: 256, maxzoom: 9, attribution: "Tiles © Esri, Maxar, Earthstar Geographics, and the GIS User Community" },
             },
             layers: [
-              { id: "farm-imagery-base", type: "raster", source: "farm-imagery-base", paint: { "raster-fade-duration": 0 } },
+              { id: "land-base", type: "background", paint: { "background-color": "#91aa62" } },
+              { id: "farm-imagery-base", type: "raster", source: "farm-imagery-base", paint: imageryPaint },
             ],
           },
           center: restored ? [viewValues[0], viewValues[1]] : farmCenter,
@@ -1603,8 +1607,9 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
         map.once("load", () => {
           if (cancelled || !map) return;
           map.addSource("farm-imagery", { type: "raster", tiles: [WORLD_IMAGERY_TILES + "?blankTile=false"], tileSize: 256, minzoom: 10, maxzoom: 20 });
-          map.addLayer({ id: "farm-imagery", type: "raster", source: "farm-imagery", minzoom: 10 });
+          map.addLayer({ id: "farm-imagery", type: "raster", source: "farm-imagery", minzoom: 10, paint: imageryPaint });
           installTerrain(map);
+          disposeLandscape = addLandscape(map);
           addLandGeography(map);
           addPlaceLabels(map, false, "land");
           setMapReady(true);
@@ -1615,6 +1620,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
     })();
     return () => {
       cancelled = true;
+      disposeLandscape?.();
       map?.remove();
       mapRef.current = null;
       setMapReady(false);
@@ -1891,7 +1897,10 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
               <span className={styles.mapNoticeContext}>VISOR LAND</span>
               <span ref={landNoticePromptRef} className={styles.mapNoticePrompt}>{notice || farmToolMessage || "CONSTRUYE DEFINE TU FINCA"}{(notice || farmToolMessage) && <button onClick={() => { setNotice(""); setFarmToolMessage(""); }} type="button" aria-label="Cerrar aviso">×</button>}</span>
             </div>
-            <div className={styles.mapAttribution}><a href="https://mapterhorn.com/attribution/" target="_blank" rel="noreferrer">RELIEVE © COPERNICUS DEM / MAPTERHORN</a> · IMAGEN © ESRI · NATURAL EARTH · <a href="https://geoportal.dane.gov.co/mparcgis/rest/services/Divipola/Serv_DIVIPOLA_MGN_2025/MapServer" target="_blank" rel="noreferrer">DANE · MGN 2025</a></div>
+            <div className={styles.mapAttribution}>
+              <span><a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a></span>
+              <span><a href="https://mapterhorn.com/attribution/" target="_blank" rel="noreferrer">© Copernicus DEM / Mapterhorn</a> · © Esri · Natural Earth · <a href="https://geoportal.dane.gov.co/mparcgis/rest/services/Divipola/Serv_DIVIPOLA_MGN_2025/MapServer" target="_blank" rel="noreferrer">DANE MGN 2025</a></span>
+            </div>
           </div>
         </section>
       )}

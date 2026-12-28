@@ -100,14 +100,14 @@ const departmentCapitalNames: SymbolLayerSpecification = {
   paint: { "text-color": "#a6aaad", "text-halo-color": "#000000", "text-halo-width": .7 },
 };
 
-const placeLabelLayers: SymbolLayerSpecification[] = [
+const placeLabelLayers = (secondaryScale: number): SymbolLayerSpecification[] => [
   {
     id: "earth-water-names",
     type: "symbol",
     source: placeLabelSource,
     filter: ["==", ["get", "kind"], "water"],
-    layout: {...placeLabelLayout, "text-size": 5.5, "text-letter-spacing": .05, "text-padding": 6},
-    paint: {"text-color": "#a6aaad", "text-halo-color": "#000000", "text-halo-width": .7},
+    layout: {...placeLabelLayout, "text-size": 5.5 * secondaryScale, "text-letter-spacing": .05, "text-padding": 6},
+    paint: {"text-color": "#a6aaad", "text-halo-color": "#000000", "text-halo-width": .7 * secondaryScale},
   },
   {
     id: "earth-city-names",
@@ -133,10 +133,13 @@ const placeLabelLayers: SymbolLayerSpecification[] = [
     source: placeLabelSource,
     maxzoom: 0,
     filter: ["==", ["get", "kind"], "country"],
-    layout: {...placeLabelLayout, "text-transform": "uppercase", "text-size": ["interpolate", ["linear"], ["zoom"], 1, 6.27, 4.7, 9.405], "text-padding": 8},
-    paint: {"text-color": "#a6aaad", "text-halo-color": "#000000", "text-halo-width": .7},
+    layout: {...placeLabelLayout, "text-transform": "uppercase", "text-size": ["interpolate", ["linear"], ["zoom"], 1, 6.27 * secondaryScale, 4.7, 9.405 * secondaryScale], "text-padding": 8},
+    paint: {"text-color": "#a6aaad", "text-halo-color": "#000000", "text-halo-width": .7 * secondaryScale},
   },
 ];
+
+const globalLabels = placeLabelLayers(1);
+const landLabels = placeLabelLayers(.5);
 
 export function addPlaceLabels(map: MapLibreMap, visible: boolean, surface: "global" | "land" = "global") {
   const zoom1700km = zoomAtHeight(map, 1_700_000) ?? 4.7;
@@ -201,7 +204,7 @@ export function addPlaceLabels(map: MapLibreMap, visible: boolean, surface: "glo
     },
     paint: { ...colombiaMunicipalityNames.paint, "text-color": labelColor, "text-opacity": detailFade },
   });
-  for (const layer of placeLabelLayers) {
+  for (const layer of surface === "land" ? landLabels : globalLabels) {
     const scale = layer.id === "earth-country-names"
       ? { maxzoom: zoom1700km }
       : layer.id === "earth-capital-names"
@@ -223,7 +226,7 @@ export function addPlaceLabels(map: MapLibreMap, visible: boolean, surface: "glo
 }
 
 export function setPlaceLabelsVisibility(map: MapLibreMap, visible: boolean) {
-  for (const id of [capitalPoints.id, departmentCapitalLayer, colombiaMunicipalityLayer, colombiaMunicipalityBoundaryLayer, ...placeLabelLayers.map(({ id }) => id)]) {
+  for (const id of [capitalPoints.id, departmentCapitalLayer, colombiaMunicipalityLayer, colombiaMunicipalityBoundaryLayer, ...globalLabels.map(({ id }) => id)]) {
     if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
   }
 }

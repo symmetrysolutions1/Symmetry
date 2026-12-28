@@ -280,12 +280,16 @@
 .game .farmBackColombia { top: calc(env(safe-area-inset-top, 0px) + 94px) !important; }
 .game .farmBackGlobal { top: calc(env(safe-area-inset-top, 0px) + 148px) !important; }
 .mapAttribution {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 12px;
   position: absolute;
   z-index: 6;
   bottom: var(--land-attribution-bottom);
   left: 50%;
   box-sizing: border-box;
-  height: var(--land-attribution-height);
+  min-height: var(--land-attribution-height);
   max-width: calc(100% - 16px);
   width: max-content;
   padding: 6px 8px;
@@ -293,7 +297,7 @@
   border-radius: 5px;
   background: rgba(13,22,18,.7);
   color: rgba(242,241,225,.78);
-  font: 6px/10px var(--mono,monospace);
+  font: 9px/11px var(--sans,Arial);
   letter-spacing: .06em;
   text-align: center;
 }
@@ -308,7 +312,7 @@
   .game .farmBack { top: calc(env(safe-area-inset-top, 0px) + 74px); left: 12px; min-height: 34px; padding: 0 9px; border-radius: 5px; font-size: 7px !important; }
   .game .farmBackColombia { top: calc(env(safe-area-inset-top, 0px) + 74px) !important; }
   .game .farmBackGlobal { top: calc(env(safe-area-inset-top, 0px) + 124px) !important; }
-  .mapAttribution { font-size: 5px; }
+  .mapAttribution { font-size: 8px; padding: 2px 4px; }
   .farmScreen :global(.maplibregl-ctrl-top-right) { top: auto; right: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); left: 8px; }
   .menuToggle { width: 36px; height: 36px; }
   .farmToolHint { top: calc(env(safe-area-inset-top, 0px) + 126px); left: 12px; max-width: calc(100vw - 24px); font-size: 6px; }
