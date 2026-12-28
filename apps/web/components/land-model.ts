@@ -17,7 +17,7 @@ export type FarmRelief = { source: "copernicus-dem"; heights: number[]; width?: 
 export const reliefOffsets = [-50, -25, 0, 25, 50] as const;
 export const FARM_PLACEMENT_HEIGHT = 458;
 export const plantingMethods = ["Semilla", "Plántula", "Esqueje"] as const;
-export type Planting = { method: (typeof plantingMethods)[number]; date: string };
+export type Planting = { method: (typeof plantingMethods)[number]; date: string; initialSizeMm?: number };
 export const cropCycles = [
   { name: "Aguacate", months: "3–5 años", days: 1460, height: 2.1 },
   { name: "Banano", months: "9–12 meses", days: 320, height: 2.25 },

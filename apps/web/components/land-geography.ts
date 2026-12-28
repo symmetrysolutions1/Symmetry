@@ -1,6 +1,7 @@
 import type { GeoJSONSourceSpecification, LineLayerSpecification, SymbolLayerSpecification } from "maplibre-gl";
 import type { MapLibreMap } from "@/components/nature-viewers/fire-map";
 import { zoomAtHeight } from "./explore-place-labels";
+import { landscapeLabels } from "./land-landscape";
 
 const titleCaseTextField = ["concat", ["upcase", ["slice", ["get", "name"], 0, 1]], ["downcase", ["slice", ["get", "name"], 1]]] as unknown as NonNullable<SymbolLayerSpecification["layout"]>["text-field"];
 
@@ -52,7 +53,7 @@ export function addLandGeography(map: MapLibreMap) {
 }
 
 export function setLandGeographyLabels(map: MapLibreMap, visible: boolean) {
-  for (const { id } of labels) {
+  for (const id of [...labels.map(layer => layer.id), ...landscapeLabels]) {
     if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
   }
 }

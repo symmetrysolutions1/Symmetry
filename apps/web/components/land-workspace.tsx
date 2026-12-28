@@ -12,6 +12,8 @@ import {
   cropCycles, fertilizers, plantingMethods, type Coordinate, type ExportStage, type Fertilizer, type Farm, type FarmStructure, type Harvest, type Land, type LandResource, type LivestockBuild, type Planting, type Plot,
 } from "./land-model";
 import { addFarmScene, readFarmRelief } from "./land-farm-scene";
+import { reserveLandscape } from "./land-landscape";
+import { PlotStatus, PlantingSizeForm } from "./land-plot-status";
 import styles from "./land-workspace.module.css";
 
 const storageKey = "symmetry.explore.land.v2";
@@ -270,6 +272,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   const [pendingFocusDelete, setPendingFocusDelete] = useState(false);
   const focusReturn = useRef<{ center: Coordinate; zoom: number; pitch: number; bearing: number } | null>(null);
   const focusActionsRef = useRef<HTMLElement>(null);
+  const statusDialog = useRef<HTMLDialogElement>(null);
   const [mapAction, setMapAction] = useState<MapAction | null>(null);
   const [plantChoice, setPlantChoice] = useState<string | null>(null);
   const [plantMethod, setPlantMethod] = useState<Planting["method"]>("Semilla");
@@ -438,7 +441,9 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
 
   useEffect(() => {
     if (!focusedAsset) return;
-    const close = (event: KeyboardEvent) => { if (event.key === "Escape") closeMapFocus(); };
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !statusDialog.current?.open) closeMapFocus();
+    };
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, [focusedAsset, closeMapFocus]);
@@ -829,16 +834,22 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     }] : [] });
   }, [map, focusedAsset]);
 
-  const hasSceneGeometry = hasFarms || land.resources.length > 0;
   useEffect(() => {
-    if (!map || !hasSceneGeometry) return;
+    if (!map) return;
     const layer = addFarmScene(map as unknown as MapLibre);
     farmScene.current = layer;
     return () => {
       layer.dispose();
       farmScene.current = null;
     };
-  }, [map, hasSceneGeometry]);
+  }, [map]);
+
+  const editingLandscape = mode === "insert" || mode === "farm-vertex" || mode === "resource-draw" || Boolean(farmEdit && farmTransformVisible);
+  useEffect(() => {
+    if (!map) return;
+    farmScene.current?.setEditingLandscape(editingLandscape);
+    reserveLandscape(map as unknown as MapLibre, land.farms, land.resources, editingLandscape);
+  }, [map, land.farms, land.resources, editingLandscape]);
 
   useEffect(() => {
     farmScene.current?.update(workingLand.farms, workingLand.plots);
@@ -846,7 +857,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
 
   useEffect(() => {
     farmScene.current?.updateResources(land.resources);
-  }, [map, hasSceneGeometry, land.resources]);
+  }, [map, land.resources]);
 
   useEffect(() => {
     if (!map || !loaded || !land.farms.some((item) => !item.relief)) return;
@@ -1364,9 +1375,9 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     setMessage("Reserva de exportación liberada.");
   }
 
-  function plantSelected(crop: string) {
+  function plantSelected(crop: string, initialSizeMm?: number) {
     if (!selected || !selected.prepared || selected.crop || selected.harvested) return;
-    const planting: Planting = { method: plantMethod, date: new Date().toLocaleDateString("sv-SE") };
+    const planting: Planting = { method: plantMethod, date: new Date().toLocaleDateString("sv-SE"), initialSizeMm };
     setPlot({ ...selected, crop, planting, harvested: false }, { name: "Siembra de " + crop, cost: costs.plant });
     setMapAction(null);
     setPlantChoice(null);
@@ -2171,7 +2182,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       return;
     }
     if (action === "status" && plot) {
-      setMessage(`${plot.crop && !plot.harvested ? plot.crop : plot.harvested ? "Cosechado" : "Listo para siembra"} · ${number.format(area(owner, plot.points))} m².`);
+      statusDialog.current?.showModal();
       return;
     }
     if (plot && (action === "plant" || action === "fertilize" || action === "harvest")) {
@@ -2243,6 +2254,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   }
 
   const focusedPlot = focusedAsset?.kind === "plot" ? land.plots.find((item) => item.id === focusedAsset.id) : undefined;
+  const plotOwner = focusedPlot && land.farms.find((item) => item.id === focusedPlot.farmId);
   const focusedAnimal = focusedAsset?.kind === "animal"
     ? land.farms.find((item) => item.id === focusedAsset.farmId)?.structures?.find((item) => item.kind === focusedAsset.id)
     : undefined;
@@ -2265,6 +2277,13 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
             onClick={() => focusFarmFromSelector(item.id)}>{item.name.toLocaleUpperCase("es-CO")}</button>)}
       </div>}
     </div>}
+    {focusedPlot && plotOwner && <PlotStatus key={focusedPlot.id} dialogRef={statusDialog}
+      plot={focusedPlot} farm={plotOwner} onSaveSize={(initialSizeMm) => {
+        if (!focusedPlot.planting) return;
+        const updated = { ...focusedPlot, planting: { ...focusedPlot.planting, initialSizeMm } };
+        setLand((current) => ({ ...current, plots: current.plots.map((item) => item.id === updated.id ? updated : item) }));
+        setSelected((current) => current?.id === updated.id ? updated : current);
+      }} />}
     {focusedAsset && <section className={styles.mapFocusBar} aria-label="Elemento en primer plano en el mapa">
       <strong>{focusedAsset.title}</strong>
       <button type="button" onClick={closeMapFocus}>Volver a la vista</button>
@@ -2446,8 +2465,9 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         <div className={styles.optionButtons}>{cropChoices.map((crop) => <button className={plantChoice === crop ? styles.optionSelected : ""} key={crop} type="button" onClick={() => setPlantChoice(crop)}>{crop}</button>)}</div>
         <p>Método de siembra</p>
         <div className={styles.optionButtons}>{plantingMethods.map((method) => <button className={plantMethod === method ? styles.optionSelected : ""} key={method} type="button" onClick={() => setPlantMethod(method)}>{method}</button>)}</div>
-        {plantChoice && <p>Primera cosecha estimada: {cropCycles.find((crop) => crop.name === plantChoice)?.months} desde el establecimiento en campo. La semilla puede tardar más; también influyen variedad, clima y manejo.</p>}
-        <button type="button" disabled={!plantChoice} onClick={() => plantChoice && plantSelected(plantChoice)}>Sembrar {plantChoice ?? ""}</button>
+        {plantChoice && <p>Primera cosecha estimada en {cropCycles.find((crop) => crop.name === plantChoice)?.months}. El tiempo varía según el método, la variedad, el clima y el manejo.</p>}
+        <PlantingSizeForm key={plantMethod + plantChoice} method={plantMethod} disabled={!plantChoice}
+          label={`Sembrar ${plantChoice ?? ""}`} onSave={(size) => plantChoice && plantSelected(plantChoice, size)} />
       </>}
       {mapAction === "fertilizer" && selected?.crop && <>
         <p>{selected.name} · {selected.crop}</p>
