@@ -1,5 +1,5 @@
 const ground = {
-  meadow: "#9bbb60", field: "#b7bd63", wood: "#356c48", town: "#a8acae",
+  meadow: "#9bbb60", park: "#72975c", field: "#f4e5a2", wood: "#4d914c",
   rock: "#a5967a", ice: "#d7ecf1", lake: "#409eac", sea: "#267999",
 };
 export type LandscapeMaterial = keyof typeof ground;
@@ -38,13 +38,14 @@ export function landscapeTexture(material: LandscapeMaterial) {
     ctx!.fill();
   }
 
-  scatter(150, 32, (x, y, t) => oval(x, y, 8 + t * 23, t < .5 ? "#14372a0c" : "#fff9b90d", .63));
+  const tint = material === "field" ? ["#d6b86722", "#fff6d433"] : ["#14372a0c", "#fff9b90d"];
+  scatter(150, 32, (x, y, t) => oval(x, y, 8 + t * 23, t < .5 ? tint[0] : tint[1], .63));
   if (material === "wood") {
     scatter(540, 18, (x, y, t) => {
       const r = 4 + t * 7;
-      oval(x + 2, y + 3, r * 1.15, "#112f30a8");
-      oval(x, y, r, t < .42 ? "#265842" : "#366744");
-      oval(x - r * .14, y - r * .21, r * .82, t < .42 ? "#407e4c" : "#5a914e");
+      oval(x + 2, y + 3, r * 1.15, "#20593473");
+      oval(x, y, r, t < .42 ? "#357940" : "#498c45");
+      oval(x - r * .14, y - r * .21, r * .82, t < .42 ? "#559c4a" : "#72ad50");
       oval(x - r * .35, y - r * .48, r * .45, "#b6ce656b", .72);
       oval(x + r * .3, y - r * .14, r * .32, "#a5c35c56");
     });
@@ -53,16 +54,16 @@ export function landscapeTexture(material: LandscapeMaterial) {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(side, y + side);
-      ctx.strokeStyle = "#63572848";
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = "#d4bf99";
+      ctx.lineWidth = 2.3;
       ctx.stroke();
-      ctx.strokeStyle = "#fff8b354";
+      ctx.strokeStyle = "#ead9b9";
       ctx.lineWidth = .8;
       ctx.stroke();
     }
-  } else if (material === "meadow") {
+  } else if (material === "meadow" || material === "park") {
     scatter(420, 6, (x, y, t) => {
-      ctx.fillStyle = t > .48 ? "#fffbad5c" : "#436e394e";
+      ctx.fillStyle = t > .48 ? (material === "park" ? "#bfda985c" : "#fffbad5c") : "#436e394e";
       ctx.beginPath();
       ctx.moveTo(x, y);
       ctx.lineTo(x - 1.4, y - 3);
@@ -72,22 +73,6 @@ export function landscapeTexture(material: LandscapeMaterial) {
       ctx.fill();
       if (t < .06) oval(x + 2, y - 3, 1.1, "#fff6c9");
     });
-  } else if (material === "town") {
-    for (let y = 0; y < side; y += 32) for (let x = 0; x < side; x += 32) {
-      ctx.fillStyle = "rgba(212, 214, 215, .4)";
-      ctx.fillRect(x, y, 32, 3);
-      ctx.fillRect(x, y + 3, 3, 29);
-      for (let i = 0; i < 4; i++) {
-        const u = x + 5 + i % 2 * 13, v = y + 5 + Math.floor(i / 2) * 13;
-        if (random() < .16) { oval(u + 5, v + 5, 5, "#87965b"); continue; }
-        ctx.fillStyle = "#62666a";
-        ctx.fillRect(u + 1, v + 2, 10, 9);
-        ctx.fillStyle = ["#989c9f", "#84888c", "#a2a5a7", "#777b80"][Math.floor(random() * 4)];
-        ctx.fillRect(u, v, 10, 9);
-        ctx.fillStyle = "#ffffff54";
-        ctx.fillRect(u, v, 10, 4);
-      }
-    }
   } else if (material === "rock" || material === "ice") {
     scatter(220, 30, (x, y, t) => {
       const r = 5 + t * 24;

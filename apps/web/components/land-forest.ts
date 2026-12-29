@@ -7,9 +7,10 @@ type Triangle = (data: number[], a: Vertex, b: Vertex, c: Vertex, color: Vertex)
 // Rasterize a local occupancy mask in ground coordinates. Trees keep their
 // world positions across camera changes and never follow the screen.
 export function forestMesh(map: MapLibre, farms: Farm[], resources: LandResource[], triangle: Triangle) {
-  const layer = "terrain-wood-landcover";
-  if (map.getZoom() < 15.5 || !map.getLayer(layer)) return;
-  const woods = map.queryRenderedFeatures({ layers: [layer] });
+  if (map.getZoom() < 15.5) return;
+  const layers = ["terrain-wood-landcover", "terrain-wood-landuse"].filter(id => map.getLayer(id));
+  if (!layers.length) return;
+  const woods = map.queryRenderedFeatures({ layers });
   if (!woods.length) return;
   const center = map.getCenter().toArray() as Coordinate;
   const origin = MercatorCoordinate.fromLngLat(center);
