@@ -11,6 +11,7 @@
     "lint:web": "pnpm --filter @symmetry/web lint",
     "lint": "pnpm -r lint",
     "test": "node --test tests/canonical-evidence.test.mjs tests/backend-services.test.cjs",
+    "test:land": "node --test tests/land-urban-worker.test.cjs tests/land-missions.test.cjs",
     "test:e2e": "pnpm --filter @symmetry/api-gateway test:e2e",
     "test:backend": "node --test tests/backend-services.test.cjs",
     "test:evidence": "node --test tests/canonical-evidence.test.mjs",

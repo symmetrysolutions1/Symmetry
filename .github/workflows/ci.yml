@@ -51,6 +51,9 @@ jobs:
       - name: TypeScript build
         run: pnpm build
 
+      - name: Land map regression tests
+        run: pnpm test:land
+
       - name: Backend service tests
         run: pnpm test:backend
 

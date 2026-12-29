@@ -1580,6 +1580,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
           zoom: restored ? viewValues[2] : selectedCountry ? 9 : 9.4,
           pitch: restored ? viewValues[3] : 42, bearing: restored ? viewValues[4] : 0,
           minZoom: 2, attributionControl: false,
+          pixelRatio: Math.min(window.devicePixelRatio || 1, window.innerWidth < 700 ? 1.5 : 2),
         });
         mapRef.current = map;
         setAltitudeMap(map);
