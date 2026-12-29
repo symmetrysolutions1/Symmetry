@@ -14,6 +14,8 @@ import {
 import { addFarmScene, readFarmRelief } from "./land-farm-scene";
 import { reserveLandscape } from "./land-landscape";
 import { PlotStatus, PlantingSizeForm } from "./land-plot-status";
+import { LandGuide } from "./land-guide";
+import { missionAction, reconcileMissions } from "./land-missions";
 import styles from "./land-workspace.module.css";
 
 const storageKey = "symmetry.explore.land.v2";
@@ -313,6 +315,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   const submenu = useRef<HTMLElement>(null);
   const selectionMarkerRef = useRef<HTMLSpanElement>(null);
   const farmScene = useRef<ReturnType<typeof addFarmScene>>(null);
+  const guideActionRef = useRef<"care" | null>(null);
   const farmDraftRef = useRef<Coordinate[] | undefined>(undefined);
   const plotDraftRef = useRef<Coordinate[] | undefined>(undefined);
   const houseDraftRef = useRef<Coordinate | undefined>(undefined);
@@ -719,6 +722,15 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     });
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    if (!loaded) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) setLand(current => reconcileMissions(current));
+    });
+    return () => { cancelled = true; };
+  }, [land, loaded]);
 
   useEffect(() => {
     if (!loaded || writeError) return;
@@ -1408,6 +1420,12 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         movements: [...current.movements, entry],
       };
     });
+    if (guideActionRef.current === "care" && (item.id === "water" || item.id === "solar")) {
+      guideActionRef.current = null;
+      setTool(null);
+      setMapAction(null);
+      setMessage("Mejora registrada. Revisa el progreso de tu finca en la guía.");
+    }
   }
 
   function applyFarmTransformation(source: { farm: Farm; plots: Plot[] }, center: Coordinate, bearing: number) {
@@ -2264,7 +2282,41 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       ? focusedAnimal?.kind === "cattle" ? "Granja de reses" : focusedAnimal?.kind === "pigs" ? "Granja de cerdos" : "Granja de pollos"
       : focusedPlot?.crop && !focusedPlot.harvested ? `Siembra de ${focusedPlot.crop}` : "Lote para siembra";
 
+  function continueGuide() {
+    const action = missionAction(land, activeFarm);
+    guideActionRef.current = null;
+    setFocusedAsset(null);
+    setPanel(null);
+    setMode(null);
+    setMapAction(null);
+    setTool(null);
+    setSelectedAnimal(null);
+    onCloseMenu();
+    if (action.kind === "create-farm") { startFarmPlacement(); return; }
+    if (!activeFarm) return;
+    setFarmId(activeFarm.id);
+    if (action.kind === "add-plot") {
+      startNewPlot();
+    } else if (action.kind === "plant") {
+      setSelected(action.plot);
+      setPlantChoice(null);
+      setMapAction("plant");
+      setMessage("Misión 2 · elige el cultivo y registra su siembra.");
+    } else if (action.kind === "improve") {
+      guideActionRef.current = "care";
+      setSubmenuPage("farm-upgrades");
+      setTool("farm");
+      setMessage("Misión 3 · elige captación de agua lluvia o paneles solares. Los costos son simulados.");
+    } else {
+      pickFarm(activeFarm.id);
+    }
+  }
+
   return <>
+    {loaded && <LandGuide land={land} farm={activeFarm} ready={Boolean(map)} writeError={writeError}
+      busy={Boolean(mode || tool || focusedAsset || mapAction || panel || menuAnchor || farmSelectorOpen)}
+      onSettings={settings => setLand(current => ({ ...current, guide: { ...current.guide, ...settings } }))}
+      onAction={continueGuide} />}
     {land.farms.length > 0 && <div ref={farmSelector} className={styles.farmQuickSelect}>
       <span>FINCAS</span>
       <button className={styles.farmSelectButton} type="button" aria-label="Seleccionar finca en el visor Land"

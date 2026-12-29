@@ -1,6 +1,8 @@
 import type { Feature, FeatureCollection, LineString, MultiLineString, Point, Polygon } from "geojson";
 
 export type Coordinate = [number, number];
+export type FarmMissionId = "territory" | "planting" | "care";
+export type FarmJourney = { completed?: Partial<Record<FarmMissionId, string>> };
 export const improvements = [
   { id: "water", name: "Captación y reúso de agua lluvia", cost: 180000 },
   { id: "solar", name: "Instalar paneles solares", cost: 350000 },
@@ -44,7 +46,7 @@ export const fertilizers = [
   { id: "potassium", name: "Potásico", use: "Apoya el vigor de la planta y el desarrollo del fruto.", effect: "Vigor reforzado" },
 ] as const;
 export type Fertilizer = (typeof fertilizers)[number]["id"];
-export type Farm = { id: string; name: string; center: Coordinate; houseLocation?: Coordinate; houseBearing?: number; improvements: string[]; width?: number; depth?: number; bearing?: number; relief?: FarmRelief; structures?: FarmStructure[]; boundary?: Coordinate[] };
+export type Farm = { id: string; name: string; center: Coordinate; houseLocation?: Coordinate; houseBearing?: number; improvements: string[]; width?: number; depth?: number; bearing?: number; relief?: FarmRelief; structures?: FarmStructure[]; boundary?: Coordinate[]; journey?: FarmJourney };
 export type Plot = {
   id: string;
   farmId: string;
@@ -71,7 +73,7 @@ export type Harvest = {
   exportStage?: ExportStage;
   euReservation?: { id: string; destination: "Unión Europea"; reservedAt: string };
 };
-export type Land = { farms: Farm[]; plots: Plot[]; resources: LandResource[]; movements: Movement[]; notes: { id: string; text: string }[]; harvests: Harvest[] };
+export type Land = { farms: Farm[]; plots: Plot[]; resources: LandResource[]; movements: Movement[]; notes: { id: string; text: string }[]; harvests: Harvest[]; guide?: { introSeen?: boolean; minimized?: boolean } };
 export const emptyLand: Land = { farms: [], plots: [], resources: [], movements: [], notes: [], harvests: [] };
 export function farmNumber(name: string): number | null {
   const match = /^Finca\s+0*(\d+)$/i.exec(name.trim());

@@ -5,7 +5,6 @@ import { addLandRelief } from "./land-relief";
 import { farmBoundary, type Farm, type LandResource } from "./land-model";
 
 export const scenerySource = "land-scenery";
-const buildings = "land-town-buildings";
 const rooftops = "land-rooftops";
 const urbanTrees = "land-urban-trees";
 const buildingFilter: ExpressionSpecification = ["!=", ["to-string", ["get", "hide_3d"]], "true"];
@@ -71,7 +70,7 @@ export function addLandscape(viewer: MapLibreMap, imagery: string) {
   }
   const disposeRelief = addLandRelief(map, scenerySource, imagery);
   // A building can have a footprint without any residential land-use polygon.
-  // Keep its roof neutral even before the 3D building fades in.
+  // Keep its flat roof neutral without adding urban 3D geometry.
   map.addLayer({
     id: rooftops, type: "fill", source: scenerySource, "source-layer": "building",
     minzoom: 13, filter: buildingFilter, paint: { "fill-color": "#a8aaad" },
@@ -115,19 +114,6 @@ export function addLandscape(viewer: MapLibreMap, imagery: string) {
       "circle-pitch-alignment": "map",
     },
   });
-  map.addLayer({
-    id: buildings, type: "fill-extrusion", source: scenerySource, "source-layer": "building",
-    minzoom: 14, filter: buildingFilter,
-    paint: {
-      "fill-extrusion-height": ["min", 160, ["to-number", ["get", "render_height"], 5]],
-      "fill-extrusion-base": ["to-number", ["get", "render_min_height"], 0],
-      "fill-extrusion-color": ["step", ["to-number", ["get", "render_height"], 5],
-        "#a2a5a7", 6, "#989c9f", 10, "#8e9296", 18, "#84888c", 38, "#777b80"],
-      "fill-extrusion-vertical-gradient": true,
-      "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 14, 0, 15, .98],
-    },
-  });
-
   const name: ExpressionSpecification = ["coalesce", ["get", "name:es"], ["get", "name_es"], ["get", "name"]];
   const anchors = "land-river-anchors";
   map.addSource(anchors, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
@@ -214,8 +200,8 @@ function trackRivers(map: MapLibre, source: string) {
 }
 
 export function reserveLandscape(map: MapLibre, farms: Farm[], resources: LandResource[], editing: boolean) {
-  if (!map.getLayer(buildings)) return;
-  const structures = [buildings, rooftops].filter(id => map.getLayer(id));
+  if (!map.getLayer(rooftops)) return;
+  const structures = [rooftops].filter(id => map.getLayer(id));
   for (const id of structures) map.setLayoutProperty(id, "visibility", editing ? "none" : "visible");
   const hasUrbanTrees = Boolean(map.getLayer(urbanTrees));
   if (hasUrbanTrees) map.setLayoutProperty(urbanTrees, "visibility", editing ? "none" : "visible");

@@ -688,9 +688,11 @@ export function addFarmScene(map: MapLibre) {
 
   // Build one static batch when tiles or camera change. Animal frames
   // reuse the same buffer, without querying the vector tiles again.
-  function scheduleForest(event?: { type: string; sourceId?: string }) {
+  function scheduleForest(event?: { type: string; sourceId?: string; isSourceLoaded?: boolean }) {
     if (event?.type === "sourcedata" && event.sourceId !== scenerySource && event.sourceId !== "earth-dem") return;
-    if (forestTimer || editingLandscape || controller.signal.aborted) return;
+    if (event?.type === "sourcedata" && !event.isSourceLoaded) return;
+    if (editingLandscape || controller.signal.aborted) return;
+    clearTimeout(forestTimer);
     forestTimer = setTimeout(() => {
       forestTimer = undefined;
       if (!gl || editingLandscape || map.isMoving() || controller.signal.aborted) return;
@@ -698,7 +700,11 @@ export function addFarmScene(map: MapLibre) {
       clearForest();
       if (batch) forest = { center: batch.center, elevation: batch.elevation, mesh: upload(gl, batch.data) };
       map.triggerRepaint();
-    }, 160);
+    }, 280);
+  }
+
+  function resumeAnimation() {
+    if (!document.hidden && !controller.signal.aborted) map.triggerRepaint();
   }
 
   function retryResourceTerrain() {
@@ -816,7 +822,13 @@ export function addFarmScene(map: MapLibre) {
           const footprintKey = [farm.id, building.kind, building.location.join(","), building.points?.map((point) => point.join(",")).join(";") ?? "", building.soldAnimals ?? 0].join(":");
           const points = animalStructureFootprint(farm, building);
           const bounds = map.getBounds();
-          if (bounds.contains(building.location) || points.some((point) => bounds.contains(point))) visibleAnimals.push({ farm, structure: building });
+          const onscreen = bounds.contains(building.location) || points.some((point) => bounds.contains(point));
+          const projected = onscreen ? points.map(point => map.project(point)) : [];
+          const herdVisible = projected.length > 0 && Math.max(
+            Math.max(...projected.map(point => point.x)) - Math.min(...projected.map(point => point.x)),
+            Math.max(...projected.map(point => point.y)) - Math.min(...projected.map(point => point.y)),
+          ) >= 14;
+          if (herdVisible) visibleAnimals.push({ farm, structure: building });
           let footprint = structureFootprints.get(footprintKey);
           if (!footprint) {
             footprint = animalFootprintGeometry(context, map, farm, points, farmElevation ?? elevation ?? 0, spec.id);
@@ -849,7 +861,7 @@ export function addFarmScene(map: MapLibre) {
             draw(mesh, shelterPosition, shelterGround + .25, 1, shelter.widthScale, shelter.depthScale,
               [mesh.center[0], mesh.center[1] - mesh.size[1] / 2, mesh.center[2]], false, -(farm.bearing ?? 0));
           }
-          if (herd.agents.length) {
+          if (herdVisible && herd.agents.length) {
             const rig = animalRigs[spec.id];
             const model = animalModels[spec.id];
             const seconds = performance.now() / 1000;
@@ -900,10 +912,10 @@ export function addFarmScene(map: MapLibre) {
           }
         }
       }
-      if (visibleAnimals.length && !animationTimer) animationTimer = setTimeout(() => {
+      if (visibleAnimals.length && !document.hidden && !animationTimer) animationTimer = setTimeout(() => {
         animationTimer = undefined;
-        map.triggerRepaint();
-      }, 50);
+        if (!document.hidden) map.triggerRepaint();
+      }, map.isMoving() ? 100 : 50);
       if (dirtyPlotSurfaces.size) {
         for (const id of dirtyPlotSurfaces) {
           const previous = plotSurfaces.get(id);
@@ -946,10 +958,12 @@ export function addFarmScene(map: MapLibre) {
     },
     onRemove() {
       controller.abort();
+      document.removeEventListener("visibilitychange", resumeAnimation);
       clearTimeout(forestTimer);
       clearForest();
       map.off("moveend", scheduleForest);
       map.off("sourcedata", scheduleForest);
+      map.off("idle", retryResourceTerrain);
       if (animationTimer) clearTimeout(animationTimer);
       if (growthTimer) clearTimeout(growthTimer);
       if (!gl) return;
@@ -966,6 +980,7 @@ export function addFarmScene(map: MapLibre) {
     },
   };
   map.addLayer(layer);
+  document.addEventListener("visibilitychange", resumeAnimation);
   map.on("moveend", scheduleForest);
   map.on("sourcedata", scheduleForest);
   map.on("idle", retryResourceTerrain);

@@ -49,7 +49,7 @@ export function forestMesh(map: MapLibre, farms: Farm[], resources: LandResource
   ctx.globalCompositeOperation = "destination-out";
   for (const farm of farms) polygon([farmBoundary(farm)], 8);
   for (const resource of resources) polygon([resource.points], 5);
-  for (const feature of map.queryRenderedFeatures({ layers: ["land-road", "land-rivers", "terrain-lake-water", "land-town-buildings"].filter(id => map.getLayer(id)) })) {
+  for (const feature of map.queryRenderedFeatures({ layers: ["land-road", "land-rivers", "terrain-lake-water", "land-rooftops"].filter(id => map.getLayer(id)) })) {
     const shape = feature.geometry;
     if (shape.type === "Polygon") polygon(shape.coordinates, 4);
     if (shape.type === "MultiPolygon") for (const rings of shape.coordinates) polygon(rings, 4);
@@ -71,12 +71,12 @@ export function forestMesh(map: MapLibre, farms: Farm[], resources: LandResource
   const baseX = Math.floor(origin.x / cell), baseY = Math.floor(origin.y / cell);
   const radius = Math.ceil(half * scale / cell);
   const { clientWidth, clientHeight } = map.getCanvas();
-  const limit = clientWidth < 700 ? 300 : 650;
+  const limit = clientWidth < 700 ? 180 : 400;
   let trees = 0;
   // Visit cells from the centre out so the near field always wins the budget.
   for (let ring = 0; ring <= radius && trees < limit; ring++) {
-    for (let i = -ring; i <= ring; i++) for (let j = -ring; j <= ring; j++) {
-      if (Math.max(Math.abs(i), Math.abs(j)) !== ring || trees >= limit) continue;
+    for (let i = -ring; i <= ring; i++) for (let j = -ring; j <= ring; j += Math.abs(i) === ring ? 1 : 2 * ring) {
+      if (trees >= limit) continue;
       const u = baseX + i, v = baseY + j;
       const hash = Math.sin(u * 31.93 + v * 47.17) * 14387;
       const t = hash - Math.floor(hash);
