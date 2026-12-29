@@ -1,10 +1,13 @@
 import type { FilterSpecification, Map as MapLibre, LayerSpecification, ExpressionSpecification } from "maplibre-gl";
 import type { MapLibreMap } from "./nature-viewers/fire-map";
 import { landscapeTexture, type LandscapeMaterial } from "./land-landscape-textures";
+import { addLandRelief } from "./land-relief";
 import { farmBoundary, type Farm, type LandResource } from "./land-model";
 
 export const scenerySource = "land-scenery";
 const buildings = "land-town-buildings";
+const rooftops = "land-rooftops";
+const urbanTrees = "land-urban-trees";
 const buildingFilter: ExpressionSpecification = ["!=", ["to-string", ["get", "hide_3d"]], "true"];
 export const landscapeLabels = ["land-river-names", "land-peak-names", "land-lake-names"];
 
@@ -12,33 +15,35 @@ function classes(...values: string[]): ExpressionSpecification {
   return ["in", ["get", "class"], ["literal", values]];
 }
 
+const agriculture = ["farmland", "farm", "cultivated", "crop", "orchard", "vineyard", "allotments", "plant_nursery"];
+const agriculturalCover: ExpressionSpecification = ["any", classes(...agriculture),
+  ["in", ["get", "subclass"], ["literal", agriculture]]];
+const woodland: ExpressionSpecification = ["any", classes("wood", "forest", "woodland"),
+  ["in", ["get", "subclass"], ["literal", ["wood", "forest", "woodland"]]]];
+const greenSpace = ["park", "garden", "village_green", "recreation_ground", "grass", "greenfield", "flowerbed"];
+const greenCover: ExpressionSpecification = ["any", classes("park", "garden", "village_green", "recreation_ground", "flowerbed"),
+  ["all", classes("grass", "grassland"), ["in", ["get", "subclass"], ["literal", greenSpace]]]];
+
 const surfaces: [LandscapeMaterial, string, FilterSpecification, number, number][] = [
-  ["town", "landuse", classes("residential", "commercial", "industrial", "retail"), 5, .82],
-  ["field", "landuse", classes("farmland", "farm", "orchard", "vineyard"), 9, .78],
-  ["field", "landcover", classes("farmland", "cultivated", "crop", "orchard"), 9, .78],
-  ["meadow", "landcover", classes("grass", "scrub", "wetland", "meadow", "grassland"), 6, .81],
-  ["wood", "landcover", classes("wood", "forest"), 5, .88],
+  ["meadow", "landcover", ["all", classes("grass", "scrub", "wetland", "meadow", "grassland"),
+    ["!", agriculturalCover], ["!", greenCover]], 6, .9],
+  ["park", "landuse", classes(...greenSpace), 10, .85],
+  ["park", "landcover", greenCover, 10, .85],
+  ["field", "landuse", classes(...agriculture), 9, .98],
+  ["field", "landcover", agriculturalCover, 9, .98],
+  ["wood", "landuse", woodland, 9, 1],
+  ["wood", "landcover", woodland, 5, 1],
   ["rock", "landcover", classes("rock", "bare_rock", "sand", "scree"), 6, .78],
   ["ice", "landcover", classes("ice", "glacier", "snow"), 2, .96],
   ["sea", "water", classes("ocean"), 0, .98],
   ["lake", "water", ["!=", ["get", "class"], "ocean"], 0, .96],
 ];
 
-export function addLandscape(viewer: MapLibreMap) {
+export function addLandscape(viewer: MapLibreMap, imagery: string) {
   const map = viewer as unknown as MapLibre;
   map.addSource(scenerySource, { type: "vector", url: "https://tiles.openfreemap.org/planet" });
   // Leave the terrain mesh and all coordinates in the original projection.
   const ground = (layer: LayerSpecification) => map.addLayer(layer, "earth-hillshade");
-  ground({
-    id: "land-elevation", type: "color-relief", source: "earth-hillshade-dem",
-    paint: {
-      "color-relief-opacity": ["interpolate", ["linear"], ["zoom"], 4, .58, 10, .74, 16, .6],
-      "color-relief-color": ["interpolate", ["linear"], ["elevation"],
-        -400, "#afaf73", 0, "#a1bc69", 350, "#89ad59", 1050, "#afc96b",
-        1550, "#769f51", 2350, "#447c52", 3150, "#779458", 3750, "#a6a063",
-        4200, "#967f67", 4650, "#a9acaa", 4900, "#dae9ef", 5300, "#fffefa"],
-    },
-  });
   const atlas = new Set<string>();
   for (const [material, sourceLayer, filter, minzoom, opacity] of surfaces) {
     const key = "terrain-" + material;
@@ -50,10 +55,27 @@ export function addLandscape(viewer: MapLibreMap) {
     }
     ground({
       id: key + "-" + sourceLayer, type: "fill", source: scenerySource, "source-layer": sourceLayer, minzoom, filter,
-      paint: { "fill-pattern": key, "fill-opacity": material === "town"
-        ? ["interpolate", ["linear"], ["zoom"], 12, opacity, 15, .24, 16, 0] : opacity },
+      paint: { "fill-pattern": key, "fill-opacity": opacity },
     });
+    if (material === "wood") {
+      // The colour and fine edge recede before the close-up tree mesh appears.
+      ground({
+        id: "land-forest-distance-" + sourceLayer, type: "fill", source: scenerySource,
+        "source-layer": sourceLayer, filter, minzoom, maxzoom: 15,
+        paint: {
+          "fill-color": "#19964a", "fill-outline-color": "#8de688",
+          "fill-opacity": ["interpolate", ["linear"], ["zoom"], 6, .8, 11, .68, 13, .42, 15, 0],
+        },
+      });
+    }
   }
+  const disposeRelief = addLandRelief(map, scenerySource, imagery);
+  // A building can have a footprint without any residential land-use polygon.
+  // Keep its roof neutral even before the 3D building fades in.
+  map.addLayer({
+    id: rooftops, type: "fill", source: scenerySource, "source-layer": "building",
+    minzoom: 13, filter: buildingFilter, paint: { "fill-color": "#a8aaad" },
+  }, "terrain-wood-landuse");
   ground({
     id: "land-shore", type: "line", source: scenerySource, "source-layer": "water", minzoom: 6,
     paint: { "line-color": "#c3eee0", "line-opacity": .74, "line-width": ["interpolate", ["linear"], ["zoom"], 6, .4, 16, 2.6] },
@@ -81,6 +103,18 @@ export function addLandscape(viewer: MapLibreMap) {
         "line-gap-width": edge ? roadWidth : 0, "line-width": edge ? casingWidth : roadWidth },
     });
   }
+  map.addSource(urbanTrees, { type: "geojson", data: "/maps/cali-notable-trees.geojson" });
+  ground({
+    id: urbanTrees, type: "circle", source: urbanTrees, minzoom: 12,
+    paint: {
+      "circle-color": ["interpolate", ["linear"], ["zoom"], 12, "#169548", 15, "#327b3d"],
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 1.25, 15, 2.5, 19, 7],
+      "circle-stroke-color": "#b9e397",
+      "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 12, .35, 15, .6, 19, 1.4],
+      "circle-pitch-scale": "map",
+      "circle-pitch-alignment": "map",
+    },
+  });
   map.addLayer({
     id: buildings, type: "fill-extrusion", source: scenerySource, "source-layer": "building",
     minzoom: 14, filter: buildingFilter,
@@ -111,7 +145,11 @@ export function addLandscape(viewer: MapLibreMap) {
       paint: { "text-color": peak ? "#fff4cf" : "#ecffff", "text-halo-color": peak ? "#403e35" : "#134762", "text-halo-width": 2 * scale },
     });
   }
-  return trackRivers(map, anchors);
+  const disposeRivers = trackRivers(map, anchors);
+  return () => {
+    disposeRivers();
+    disposeRelief();
+  };
 }
 
 // A river can span many vector tiles. Keep one geographic point for its
@@ -177,9 +215,13 @@ function trackRivers(map: MapLibre, source: string) {
 
 export function reserveLandscape(map: MapLibre, farms: Farm[], resources: LandResource[], editing: boolean) {
   if (!map.getLayer(buildings)) return;
-  map.setLayoutProperty(buildings, "visibility", editing ? "none" : "visible");
+  const structures = [buildings, rooftops].filter(id => map.getLayer(id));
+  for (const id of structures) map.setLayoutProperty(id, "visibility", editing ? "none" : "visible");
+  const hasUrbanTrees = Boolean(map.getLayer(urbanTrees));
+  if (hasUrbanTrees) map.setLayoutProperty(urbanTrees, "visibility", editing ? "none" : "visible");
   if (editing) return;
   const areas = [...farms.map(farmBoundary), ...resources.map(resource => resource.points)].filter(ring => ring.length >= 3);
   const mask = { type: "MultiPolygon" as const, coordinates: areas.map(ring => [[...ring, ring[0]]]) };
-  map.setFilter(buildings, areas.length ? ["all", buildingFilter, [">", ["distance", mask], 3]] : buildingFilter);
+  for (const id of structures) map.setFilter(id, areas.length ? ["all", buildingFilter, [">", ["distance", mask], 3]] : buildingFilter);
+  if (hasUrbanTrees) map.setFilter(urbanTrees, areas.length ? [">", ["distance", mask], 3] : null);
 }

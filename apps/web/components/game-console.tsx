@@ -1609,7 +1609,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
           map.addSource("farm-imagery", { type: "raster", tiles: [WORLD_IMAGERY_TILES + "?blankTile=false"], tileSize: 256, minzoom: 10, maxzoom: 20 });
           map.addLayer({ id: "farm-imagery", type: "raster", source: "farm-imagery", minzoom: 10, paint: imageryPaint });
           installTerrain(map);
-          disposeLandscape = addLandscape(map);
+          disposeLandscape = addLandscape(map, WORLD_IMAGERY_TILES);
           addLandGeography(map);
           addPlaceLabels(map, false, "land");
           setMapReady(true);
@@ -1900,6 +1900,7 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
             <div className={styles.mapAttribution}>
               <span><a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a></span>
               <span><a href="https://mapterhorn.com/attribution/" target="_blank" rel="noreferrer">© Copernicus DEM / Mapterhorn</a> · © Esri · Natural Earth · <a href="https://geoportal.dane.gov.co/mparcgis/rest/services/Divipola/Serv_DIVIPOLA_MGN_2025/MapServer" target="_blank" rel="noreferrer">DANE MGN 2025</a></span>
+              <span><a href="https://datos.cali.gov.co/dataset/arboles-notables-en-santiago-de-cali" target="_blank" rel="noreferrer">Árboles de Cali · DAGMA</a> · <a href="https://opendefinition.org/licenses/cc-by-sa/" target="_blank" rel="noreferrer">CC BY-SA</a></span>
             </div>
           </div>
         </section>
