@@ -7,7 +7,7 @@
   color-scheme: dark;
 }
 
-.mapFocusBar { position: absolute; z-index: 99; bottom: 53px; left: 50%; display: grid; gap: 5px; width: min(208px, calc(100% - 166px)); box-sizing: border-box; padding: 8px; transform: translateX(-50%); border: 1px solid #8deaff; border-radius: 10px; background: #111d23ed; box-shadow: 0 7px 20px #000a; color: #dff7fa; text-align: center; pointer-events: auto; }
+.mapFocusBar { position: absolute; z-index: 99; bottom: calc(var(--land-bottom-reserve) + 8px); left: 50%; display: grid; gap: 5px; width: min(208px, calc(100% - 166px)); box-sizing: border-box; padding: 8px; transform: translateX(-50%); border: 1px solid #8deaff; border-radius: 10px; background: #111d23ed; box-shadow: 0 7px 20px #000a; color: #dff7fa; text-align: center; pointer-events: auto; }
 .mapFocusBar strong { font: 700 10px/1.25 var(--telemetry, monospace); letter-spacing: .04em; }
 .mapFocusBar button { padding: 5px 6px; border: 1px solid #f5f3ed99; border-radius: 6px; background: #ffffffcc; color: #111d23; font: 700 9px/1.2 var(--telemetry, monospace); cursor: pointer; }
 .farmQuickSelect { position: absolute; z-index: 94; top: calc(env(safe-area-inset-top, 0px) + 150px); right: max(8px, env(safe-area-inset-right, 0px)); display: flex; align-items: center; gap: 5px; max-width: min(190px, 48vw); padding: 3px 5px; border: 1px solid #6cc9dd; border-radius: 4px; background: #0c1e27; color: #8deaff; font: 700 8px/1.2 var(--telemetry, monospace); }
@@ -32,7 +32,7 @@
 
 .dock {
   --land-dock-top: calc(50dvh + 82px);
-  --land-dock-bottom: calc(var(--land-attribution-bottom) + var(--land-attribution-height) + 6px);
+  --land-dock-bottom: var(--land-bottom-reserve);
   --land-dock-gap: 6px;
   --land-row-size: calc((100dvh - var(--land-dock-top) - var(--land-dock-bottom) - 3 * var(--land-dock-gap)) / 4);
   --land-circle-size: clamp(14px, var(--land-row-size), min(18vw, 108px));
@@ -385,7 +385,7 @@
 .farmSizeEditor > button { grid-column: 1 / -1; border-color: #8deaff; color: #8deaff; }
 @media (max-width: 620px) { .farmQuickSelect { top: calc(env(safe-area-inset-top, 0px) + 132px); } }
 .mapEditOverlay { position: absolute; inset: 0; z-index: 98; pointer-events: none; }
-.farmEditToolbar { position: absolute; top: auto; bottom: 48px; left: 50%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: min(380px, calc(100% - 24px)); box-sizing: border-box; padding: 9px 10px; transform: translateX(-50%); border: 1px solid #53616a; border-radius: 9px; background: var(--menu-bubble-surface); box-shadow: 0 5px 18px #0009; color: #8deaff; font: 600 10px/1.35 var(--telemetry, monospace); pointer-events: auto; }
+.farmEditToolbar { position: absolute; top: auto; bottom: calc(var(--land-bottom-reserve) + 8px); left: 50%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: min(380px, calc(100% - 24px)); box-sizing: border-box; padding: 9px 10px; transform: translateX(-50%); border: 1px solid #53616a; border-radius: 9px; background: var(--menu-bubble-surface); box-shadow: 0 5px 18px #0009; color: #8deaff; font: 600 10px/1.35 var(--telemetry, monospace); pointer-events: auto; }
 .farmEditToolbar > span { max-width: none; color: #8deaff; text-align: center; }
 .farmEditToolbar > .editToolbarWarning { color: #ff625b; }
 .farmEditToolbar button { padding: 7px 10px; border: 1px solid #53616a; border-radius: 6px; background: var(--menu-bubble-surface); color: #fff; font: inherit; cursor: pointer; }
@@ -508,3 +508,5 @@
 .dialog button:hover, .dialog .optionCard:has(:checked) { border-color: #ff784c; background: #2d2221; }
 .dialog input, .dialog select, .dialog textarea { border-color: #434d55; background: #0c1419; }
 .dialog .optionCard input { accent-color: #ff784c; }
+.mapActionCard, .submenu, .mapPrompt { background: #07101af7; border-color: #376478; }
+.mapActionCard h2, .submenuTitle { color: #70ddff; }

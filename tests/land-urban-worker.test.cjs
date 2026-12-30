@@ -116,12 +116,15 @@ test('landscape uses flat urban roofs and preserves farm exclusion and forest la
     './land-model': { farmBoundary: farm => farm.points },
     './land-landscape-textures': { landscapeTexture: () => true },
   };
+  imports['./land-urban-areas'] = load('land-urban-areas');
   imports['./land-relief'] = load('land-relief', {}, imports);
   const { addLandscape, reserveLandscape } = load('land-landscape', {}, imports);
   const layers = [{ id: 'earth-hillshade', type: 'hillshade', source: 'earth-hillshade-dem' }];
   const sources = { 'earth-hillshade-dem': { type: 'raster-dem', url: 'https://example.org/dem.json' } };
   const map = {
     addSource(id, source) { sources[id] = source; },
+    getZoom: () => 0,
+    getBounds: () => ({ getWest: () => 0, getSouth: () => 0, getEast: () => 1, getNorth: () => 1 }),
     addImage() {}, on() {}, off() {},
     addLayer(layer, before) {
       const index = layers.findIndex(item => item.id === before);
@@ -138,6 +141,9 @@ test('landscape uses flat urban roofs and preserves farm exclusion and forest la
   assert.equal(map.getLayer('land-rooftops').type, 'fill');
   assert.ok(map.getLayer('terrain-wood-landcover'));
   assert.ok(map.getLayer('land-forest-distance-landcover'));
+  assert.ok(map.getLayer('land-urban-perimeters'));
+  assert.ok(layers.indexOf(map.getLayer('land-urban-perimeters')) < layers.indexOf(map.getLayer('terrain-park-landuse')));
+  assert.ok(layers.indexOf(map.getLayer('land-surface')) < layers.indexOf(map.getLayer('terrain-wood-landuse')));
   reserveLandscape(map, [], [], true);
   assert.equal(map.getLayer('land-rooftops').layout.visibility, 'none');
   reserveLandscape(map, [], [{ points: [[0, 0], [0, 1], [1, 1]] }], false);
@@ -150,4 +156,76 @@ test('landscape uses flat urban roofs and preserves farm exclusion and forest la
     glyphs: 'https://example.org/{fontstack}/{range}.pbf',
   }).map(error => error.message), []);
   dispose();
+});
+
+test('national urban snapshot contains every advertised settlement and no municipal territory', () => {
+  const folder = path.resolve(__dirname, '../apps/web/public/maps/colombia-urban');
+  const index = JSON.parse(fs.readFileSync(path.join(folder, 'index.json'), 'utf8'));
+  assert.equal(index.departments.length, 33);
+  assert.equal(index.version, 2025);
+  const features = index.departments.flatMap(region => {
+    const data = JSON.parse(fs.readFileSync(path.join(folder, region.code + '.geojson'), 'utf8'));
+    assert.equal(data.features.length, region.count);
+    return data.features;
+  });
+  assert.equal(features.length, index.count);
+  assert.equal(new Set(features.map(feature => feature.id)).size, index.count);
+  for (const feature of features) {
+    assert.ok(['Polygon', 'MultiPolygon'].includes(feature.geometry.type));
+    assert.ok(['seat', 'settlement'].includes(feature.properties.kind));
+    assert.equal(feature.properties.code.length, 8);
+    assert.ok(feature.bbox.length === 4 && feature.bbox.every(Number.isFinite));
+  }
+  for (const code of ['05001000', '11001000', '76001000', '76147000', '91001000']) {
+    assert.ok(features.some(feature => feature.properties.code === code), 'Missing urban centre ' + code);
+  }
+});
+
+test('urban geometry keeps polygon holes and lines up at parent and child tile zooms', () => {
+  const areas = load('land-urban-areas');
+  const box = areas.urbanTileBounds(10, 294, 502);
+  assert.equal(areas.urbanBoundsIntersect(box, box), true);
+  assert.equal(areas.urbanBoundsIntersect(box, [0, 0, 1, 1]), false);
+  const points = [[box[0], box[3]], [(box[0] + box[2]) / 2, box[3]], [(box[0] + box[2]) / 2, box[1]], [box[0], box[3]]];
+  const collection = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [points, points.slice().reverse()] } }] };
+  function draw(z, x, y) {
+    const coordinates = []; let closes = 0;
+    areas.appendUrbanAreas({ moveTo: (...xy) => coordinates.push(xy), lineTo: (...xy) => coordinates.push(xy), closePath: () => closes++ }, collection, z, x, y);
+    return { coordinates, closes };
+  }
+  const parent = draw(10, 294, 502), child = draw(11, 588, 1004);
+  assert.equal(parent.closes, 2);
+  assert.ok(Math.abs(parent.coordinates[0][0]) < 1e-7 && Math.abs(parent.coordinates[0][1]) < 1e-7);
+  for (let i = 0; i < parent.coordinates.length; i++) for (let axis = 0; axis < 2; axis++) {
+    assert.ok(Math.abs(child.coordinates[i][axis] - parent.coordinates[i][axis] * 2) < 1e-6);
+  }
+  function signedArea(points) { return points.slice(1).reduce((sum, point, i) => sum + points[i][0] * point[1] - point[0] * points[i][1], 0); }
+  assert.ok(signedArea(parent.coordinates.slice(0, 4)) > 0);
+  assert.ok(signedArea(parent.coordinates.slice(4)) < 0);
+  collection.features[0].geometry.coordinates = collection.features[0].geometry.coordinates.map(ring => ring.slice().reverse());
+  const reversed = draw(10, 294, 502);
+  assert.ok(signedArea(reversed.coordinates.slice(0, 4)) > 0);
+  assert.ok(signedArea(reversed.coordinates.slice(4)) < 0);
+});
+
+test('urban loader shares requests, selects only intersecting centres and cancels on disposal', async () => {
+  const requested = [];
+  const a = { type: 'Feature', id: 1, bbox: [-76.6, 3.3, -76.5, 3.5], properties: {}, geometry: { type: 'Polygon', coordinates: [] } };
+  const b = { ...a, id: 2, bbox: [-76.4, 3.1, -76.3, 3.2] };
+  const { createUrbanAreas } = load('land-urban-areas', { fetch: async url => {
+    requested.push(url);
+    return { ok: true, json: async () => url.endsWith('index.json')
+      ? { departments: [{ code: '76', bounds: [-77, 3, -76, 4] }, { code: '05', bounds: [-76, 5, -74, 8] }] }
+      : { type: 'FeatureCollection', features: [a, b] } };
+  } });
+  const loader = createUrbanAreas();
+  await loader.read([0, 0, 1, 1]);
+  assert.equal(requested.length, 0);
+  const [first, second] = await Promise.all([loader.read([-76.65, 3.35, -76.55, 3.45]), loader.read([-76.65, 3.35, -76.55, 3.45])]);
+  assert.equal(first.features.length, 1);
+  assert.equal(first.features[0].id, 1);
+  assert.equal(second.features[0].id, 1);
+  assert.deepEqual(requested, ['/maps/colombia-urban/index.json', '/maps/colombia-urban/76.geojson']);
+  loader.dispose();
+  await assert.rejects(loader.read([-77, 3, -76, 4]), /abort/i);
 });

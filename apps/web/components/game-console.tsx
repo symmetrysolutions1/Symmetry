@@ -1898,11 +1898,15 @@ export function GameConsole({ initialScreen = "orbit", initialCountry = null, in
               <span className={styles.mapNoticeContext}>VISOR LAND</span>
               <span ref={landNoticePromptRef} className={styles.mapNoticePrompt}>{notice || farmToolMessage || "CONSTRUYE DEFINE TU FINCA"}{(notice || farmToolMessage) && <button onClick={() => { setNotice(""); setFarmToolMessage(""); }} type="button" aria-label="Cerrar aviso">×</button>}</span>
             </div>
-            <div className={styles.mapAttribution}>
-              <span><a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a></span>
-              <span><a href="https://mapterhorn.com/attribution/" target="_blank" rel="noreferrer">© Copernicus DEM / Mapterhorn</a> · © Esri · Natural Earth · <a href="https://geoportal.dane.gov.co/mparcgis/rest/services/Divipola/Serv_DIVIPOLA_MGN_2025/MapServer" target="_blank" rel="noreferrer">DANE MGN 2025</a></span>
-              <span><a href="https://datos.cali.gov.co/dataset/arboles-notables-en-santiago-de-cali" target="_blank" rel="noreferrer">Árboles de Cali · DAGMA</a> · <a href="https://opendefinition.org/licenses/cc-by-sa/" target="_blank" rel="noreferrer">CC BY-SA</a></span>
-            </div>
+            <details className={styles.mapAttribution}>
+              <summary aria-label="Fuentes y créditos del mapa" title="Fuentes y créditos del mapa"><span aria-hidden="true">i</span></summary>
+              <div className={styles.mapCreditsPanel}>
+                <strong>Fuentes del mapa</strong>
+                <span><a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a></span>
+                <span><a href="https://mapterhorn.com/attribution/" target="_blank" rel="noreferrer">© Copernicus DEM / Mapterhorn</a> · © Esri · Natural Earth · <a href="https://geoportal.dane.gov.co/mparcgis/rest/services/Divipola/Serv_DIVIPOLA_MGN_2025/MapServer" target="_blank" rel="noreferrer">DANE MGN 2025</a></span>
+                <span><a href="https://datos.cali.gov.co/dataset/arboles-notables-en-santiago-de-cali" target="_blank" rel="noreferrer">Árboles de Cali · DAGMA</a> · <a href="https://opendefinition.org/licenses/cc-by-sa/" target="_blank" rel="noreferrer">CC BY-SA</a></span>
+              </div>
+            </details>
           </div>
         </section>
       )}

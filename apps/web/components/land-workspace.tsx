@@ -9,13 +9,14 @@ import { LngLat, type Map as MapLibre, type MapMouseEvent } from "maplibre-gl";
 import {
   area, createFarm, emptyLand, farmBoundary, farmContainsPoint, farmNumber, farmPlacementFeatures, farmsIntersect, farmsOverlap, farmStructureError, FARM_PLACEMENT_HEIGHT,
   findPlot, animalStructureFootprint, farmBoundaryClearance, farmContainsFootprint, farmHouseFootprint, farmHousePlacementError, footprintPlacementFeatures, fromFarmMeters, improvements, landFeatures, livestock, lotPlacementFeatures, nextFarmNumber, plotAt, plotByNumber, resizeFarmBoundary, toFarmMeters, toMeters, transformFarmGeometry, validateAnimalArea, validatePlot,
-  cropCycles, fertilizers, plantingMethods, type Coordinate, type ExportStage, type Fertilizer, type Farm, type FarmStructure, type Harvest, type Land, type LandResource, type LivestockBuild, type Planting, type Plot,
+  cropCycles, fertilizers, plantingMethods, type Coordinate, type ExportStage, type Fertilizer, type Farm, type FarmMissionId, type FarmStructure, type Harvest, type Land, type LandResource, type LivestockBuild, type Planting, type Plot,
 } from "./land-model";
 import { addFarmScene, readFarmRelief } from "./land-farm-scene";
 import { reserveLandscape } from "./land-landscape";
 import { PlotStatus, PlantingSizeForm } from "./land-plot-status";
 import { LandGuide } from "./land-guide";
-import { missionAction, reconcileMissions } from "./land-missions";
+import { missionAction, missionProgress, reconcileMissions } from "./land-missions";
+import { guideMapTarget } from "./land-guide-map";
 import styles from "./land-workspace.module.css";
 
 const storageKey = "symmetry.explore.land.v2";
@@ -262,6 +263,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
 }) {
   const [land, setLand] = useState(emptyLand);
   const [loaded, setLoaded] = useState(false);
+  const [guideMission, setGuideMission] = useState<{ mission: FarmMissionId; key: string } | null>(null);
   const [tool, setTool] = useState<LandTool | null>(null);
   const [submenuPage, setSubmenuPage] = useState<SubmenuPage>("root");
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -331,6 +333,8 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   const hasFarms = land.farms.length > 0;
   const farm = land.farms.find((item) => item.id === farmId);
   const activeFarm = farm ?? land.farms[0];
+  const guideProgressKey = [activeFarm?.id, ...missionProgress(land, activeFarm).map(item => Number(item.complete))].join("/");
+  const guideTarget = useMemo(() => guideMapTarget(land, activeFarm, guideMission?.key === guideProgressKey ? guideMission.mission : null), [land, activeFarm, guideMission, guideProgressKey]);
   const farmTransformVisible = mode === "farm-vertex" || focusedAsset?.kind === "farm";
   const editingFarm = farmTransformVisible && farmEdit && farm && farmEdit.farm.id === farm.id ? farmEdit.farm : farm;
   const proposedFarm = useMemo(() => editingFarm && farmDraft
@@ -2282,7 +2286,47 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       ? focusedAnimal?.kind === "cattle" ? "Granja de reses" : focusedAnimal?.kind === "pigs" ? "Granja de cerdos" : "Granja de pollos"
       : focusedPlot?.crop && !focusedPlot.harvested ? `Siembra de ${focusedPlot.crop}` : "Lote para siembra";
 
+  useEffect(() => {
+    if (!map) return;
+    const native = map as unknown as MapLibre;
+    const source = "land-mission-focus";
+    native.addSource(source, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    native.addLayer({ id: source + "-area", source, type: "line", filter: ["==", ["geometry-type"], "Polygon"],
+      paint: { "line-color": "#62ddff", "line-width": 3, "line-dasharray": [3, 2] } });
+    native.addLayer({ id: source + "-point", source, type: "circle", filter: ["==", ["geometry-type"], "Point"],
+      paint: { "circle-radius": 6, "circle-color": "#62ddff", "circle-stroke-color": "#07101a", "circle-stroke-width": 2 } });
+    native.addLayer({ id: source + "-label", source, type: "symbol", filter: ["==", ["geometry-type"], "Point"],
+      layout: { "text-field": ["get", "label"], "text-font": ["Open Sans Semibold"], "text-size": 12, "text-offset": [0, -2], "text-allow-overlap": true },
+      paint: { "text-color": "#92e8ff", "text-halo-color": "#07101a", "text-halo-width": 2 } });
+    return () => {
+      if (!native.style) return;
+      for (const id of [source + "-label", source + "-point", source + "-area"]) if (native.getLayer(id)) native.removeLayer(id);
+      if (native.getSource(source)) native.removeSource(source);
+    };
+  }, [map]);
+
+  useEffect(() => {
+    if (!map) return;
+    const native = map as unknown as MapLibre;
+    const source = native.getSource<import("maplibre-gl").GeoJSONSource>("land-mission-focus");
+    const show = land.guide?.introSeen && !land.guide.minimized && !focusedAsset && (!mode || mode === "insert" || mode === "add-lot");
+    source?.setData(show && guideTarget ? guideTarget.data : { type: "FeatureCollection", features: [] });
+  }, [map, guideTarget, land.guide, focusedAsset, mode]);
+
+  function focusGuideMission(mission?: FarmMissionId) {
+    if (mission) setGuideMission({ mission, key: guideProgressKey });
+    const target = guideMapTarget(land, activeFarm, mission);
+    if (!map || !target || !activeFarm) return;
+    const native = map as unknown as MapLibre;
+    const center = new LngLat(target.center[0], target.center[1]);
+    const height = Math.max(FARM_PLACEMENT_HEIGHT, Math.max(activeFarm.width ?? 100, activeFarm.depth ?? 100) * 1.3);
+    const { zoom } = native.calculateCameraOptionsFromTo(center, height, center, 0);
+    native.flyTo({ center: target.center, zoom: Math.min(native.getMaxZoom(), zoom ?? native.getZoom()), pitch: 0,
+      offset: native.getCanvas().clientWidth < 700 ? [-45, 140] : [-90, 35], duration: 650 });
+  }
+
   function continueGuide() {
+    setGuideMission(null);
     const action = missionAction(land, activeFarm);
     guideActionRef.current = null;
     setFocusedAsset(null);
@@ -2298,11 +2342,13 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     if (action.kind === "add-plot") {
       startNewPlot();
     } else if (action.kind === "plant") {
+      focusGuideMission("planting");
       setSelected(action.plot);
       setPlantChoice(null);
       setMapAction("plant");
       setMessage("Misión 2 · elige el cultivo y registra su siembra.");
     } else if (action.kind === "improve") {
+      focusGuideMission("care");
       guideActionRef.current = "care";
       setSubmenuPage("farm-upgrades");
       setTool("farm");
@@ -2314,8 +2360,10 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
 
   return <>
     {loaded && <LandGuide land={land} farm={activeFarm} ready={Boolean(map)} writeError={writeError}
+      activity={mode === "insert" ? "farm-placement" : mode === "add-lot" ? "lot-placement" : mapAction === "plant" ? plantChoice ? "crop-chosen" : "planting" : tool === "farm" && submenuPage === "farm-upgrades" ? "improvements" : "idle"}
       busy={Boolean(mode || tool || focusedAsset || mapAction || panel || menuAnchor || farmSelectorOpen)}
       onSettings={settings => setLand(current => ({ ...current, guide: { ...current.guide, ...settings } }))}
+      onFocus={focusGuideMission}
       onAction={continueGuide} />}
     {land.farms.length > 0 && <div ref={farmSelector} className={styles.farmQuickSelect}>
       <span>FINCAS</span>
