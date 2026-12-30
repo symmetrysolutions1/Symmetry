@@ -1,5 +1,5 @@
 const ground = {
-  meadow: "#9bbb60", park: "#72975c", field: "#f4e5a2", wood: "#4d914c",
+  meadow: "#556B2F", park: "#4A5D23", field: "#9c896e", wood: "#4d914c",
   rock: "#a5967a", ice: "#d7ecf1", lake: "#409eac", sea: "#267999",
 };
 export type LandscapeMaterial = keyof typeof ground;
@@ -38,7 +38,7 @@ export function landscapeTexture(material: LandscapeMaterial) {
     ctx!.fill();
   }
 
-  const tint = material === "field" ? ["#d6b86722", "#fff6d433"] : ["#14372a0c", "#fff9b90d"];
+  const tint = material === "field" ? ["#6655431c", "#c7b79824"] : ["#14372a0c", "#fff9b90d"];
   scatter(150, 32, (x, y, t) => oval(x, y, 8 + t * 23, t < .5 ? tint[0] : tint[1], .63));
   if (material === "wood") {
     scatter(540, 18, (x, y, t) => {
@@ -54,16 +54,16 @@ export function landscapeTexture(material: LandscapeMaterial) {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(side, y + side);
-      ctx.strokeStyle = "#d4bf99";
+      ctx.strokeStyle = "#78664f78";
       ctx.lineWidth = 2.3;
       ctx.stroke();
-      ctx.strokeStyle = "#ead9b9";
+      ctx.strokeStyle = "#b9a78a80";
       ctx.lineWidth = .8;
       ctx.stroke();
     }
   } else if (material === "meadow" || material === "park") {
     scatter(420, 6, (x, y, t) => {
-      ctx.fillStyle = t > .48 ? (material === "park" ? "#bfda985c" : "#fffbad5c") : "#436e394e";
+      ctx.fillStyle = t > .48 ? (material === "park" ? "#93a95548" : "#b2bd6b48") : "#436e394e";
       ctx.beginPath();
       ctx.moveTo(x, y);
       ctx.lineTo(x - 1.4, y - 3);

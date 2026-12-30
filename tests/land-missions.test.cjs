@@ -14,7 +14,8 @@ function load(name, imports = {}) {
   return out;
 }
 const model = load('land-model');
-const { missionProgress, reconcileMissions, missionAction, learningImpact } = load('land-missions', { './land-model': model });
+const { missionProgress, reconcileMissions, missionAction, learningImpact, missionStepProgress } = load('land-missions', { './land-model': model });
+const { guideMapTarget } = load('land-guide-map', { './land-model': model, './land-missions': { missionProgress } });
 const time = '2026-12-29T12:00:00.000Z';
 function farm(id = 'nine', improvements = []) {
   return { id, name: id === 'nine' ? 'Finca 09' : 'Finca 01', center: [-76.53, 3.44], width: 100, depth: 100, improvements,
@@ -42,12 +43,44 @@ test('guide starts with farm creation and follows actions in the selected farm',
   assert.equal(missionAction(game, owner).kind, 'review');
 });
 
+test('horizontal mission progress follows placement, plot and crop selection without granting achievements', () => {
+  assert.equal(missionStepProgress(land())[0].percent, 0);
+  assert.equal(missionStepProgress(land(), undefined, 'farm-placement')[0].percent, 50);
+  const owner = farm();
+  const game = land([owner], [plot(owner)]);
+  assert.equal(missionStepProgress(game, owner)[0].percent, 100);
+  assert.equal(missionStepProgress(game, owner)[1].completed, 1);
+  assert.equal(missionStepProgress(game, owner, 'crop-chosen')[1].completed, 2);
+  assert.equal(missionProgress(game, owner)[1].complete, false);
+  game.plots[0].crop = 'Café';
+  assert.equal(missionStepProgress(game, owner)[1].percent, 100);
+  assert.equal(missionStepProgress(game, owner, 'improvements')[2].percent, 50);
+  assert.equal(missionProgress(game, owner)[2].complete, false);
+  owner.improvements.push('water');
+  assert.deepEqual(missionStepProgress(game, owner).map(item => item.percent), [100, 100, 100]);
+});
+
 test('another farm cannot complete a mission or provide the planting target', () => {
   const owner = farm(), other = farm('one', ['water']);
   const game = land([owner, other], [plot(other, 'Café')]);
   assert.deepEqual(missionProgress(game, owner).map(item => item.complete), [true, false, false]);
   assert.equal(missionAction(game, owner).kind, 'add-plot');
   assert.deepEqual(missionProgress(game, other).map(item => item.complete), [true, true, true]);
+});
+
+test('map guidance targets the selected farm and advances from the lot to resource care', () => {
+  const owner = farm(), other = farm('one');
+  other.center = [-76.54, 3.45];
+  const game = land([owner, other], [plot(other), plot(owner)]);
+  assert.equal(guideMapTarget(game), undefined);
+  const planting = guideMapTarget(game, owner);
+  assert.match(planting.data.features[1].properties.label, /aquí va tu siembra/);
+  assert.deepEqual(planting.data.features[0].geometry.coordinates[0].slice(0, -1), game.plots[1].points);
+  game.plots[1].crop = 'Café';
+  assert.match(guideMapTarget(game, owner).data.features[1].properties.label, /agua o la energía/);
+  const review = guideMapTarget(game, owner, 'planting');
+  assert.match(review.data.features[1].properties.label, /Café/);
+  assert.deepEqual(review.center, owner.center);
 });
 
 test('water or solar qualifies, and a pen does not replace the climate learning action', () => {

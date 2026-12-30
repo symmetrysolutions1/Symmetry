@@ -79,3 +79,36 @@ export function learningImpact(land: Land, farm: Farm) {
     water: farm.improvements.includes("water"), solar: farm.improvements.includes("solar"),
   };
 }
+
+export type GuideActivity = "idle" | "farm-placement" | "lot-placement" | "planting" | "crop-chosen" | "improvements";
+export const missionSteps = [
+  [
+    { title: "Elige dónde empieza tu finca", text: "Pulsa Ubicar mi finca y desplaza el mapa hasta el lugar que quieres planificar." },
+    { title: "Guarda tu territorio", text: "Revisa el terreno y sus dimensiones. Pulsa Definir finca para guardar el primer paso de tu historia." },
+  ],
+  [
+    { title: "Dale espacio a tu siembra", text: "Añade un lote dentro de tu finca. Ajusta su posición y confirma Añadir lote." },
+    { title: "Elige lo que vas a cultivar", text: "Abre Elegir mi siembra y selecciona un cultivo. Consulta su tiempo de crecimiento aproximado." },
+    { title: "Registra tu primera siembra", text: "Elige semilla, plántula o esqueje, indica su medida inicial y confirma la siembra." },
+  ],
+  [
+    { title: "Piensa en el agua y la energía", text: "Abre las mejoras de esta finca. Puedes elegir captación de lluvia o energía solar." },
+    { title: "Instala tu mejora", text: "Selecciona captación de agua lluvia o paneles solares. La mejora y su costo simulado quedarán registrados." },
+  ],
+] as const;
+
+export function missionStepProgress(land: Land, farm?: Farm, activity: GuideActivity = "idle") {
+  return missionProgress(land, farm).map((mission, index) => {
+    const steps = missionSteps[index];
+    let completed = mission.complete ? steps.length : 0;
+    if (mission.available) {
+      if (index === 0 && activity === "farm-placement") completed = 1;
+      if (index === 1) {
+        if (land.plots.some(plot => plot.farmId === farm?.id && plot.prepared)) completed = 1;
+        if (activity === "crop-chosen") completed = 2;
+      }
+      if (index === 2 && activity === "improvements") completed = 1;
+    }
+    return { ...mission, steps, completed, percent: Math.round(completed / steps.length * 100) };
+  });
+}

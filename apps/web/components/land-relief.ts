@@ -2,6 +2,7 @@ import { VectorTile } from "@mapbox/vector-tile";
 import { addProtocol, removeProtocol, type Map as MapLibre, type VectorTileSource } from "maplibre-gl";
 import Pbf from "pbf";
 import { createUrbanProcessor } from "./land-urban-processor";
+import { appendUrbanAreas, createUrbanAreas, urbanAreaMinZoom, urbanTileBounds } from "./land-urban-areas";
 
 const developed = new Set(["residential", "commercial", "industrial", "retail", "garages",
   "suburb", "quarter", "neighbourhood", "urban", "built_up", "construction", "parking",
@@ -33,6 +34,33 @@ function urbanPath(bytes: ArrayBuffer) {
 }
 
 export function addLandRelief(map: MapLibre, scenery: string, imagery: string) {
+  const urbanAreas = createUrbanAreas();
+  const urbanSource = "land-urban-perimeters";
+  const beforeUrban = "terrain-park-landuse";
+  map.addSource(urbanSource, { type: "geojson", data: { type: "FeatureCollection", features: [] }, maxzoom: 14, buffer: 16,
+    attribution: '<a href="https://geoportal.dane.gov.co/mparcgis/rest/services/Divipola/Serv_DIVIPOLA_MGN_2025/FeatureServer/305">DANE · MGN 2025 · Zonas urbanas</a>' });
+  map.addLayer({ id: urbanSource, type: "fill", source: urbanSource, minzoom: urbanAreaMinZoom,
+    paint: { "fill-color": "#a8aaad" } }, beforeUrban);
+  let revision = 0;
+  let visibleAreas = "";
+  async function updateUrbanAreas() {
+    const request = ++revision;
+    const zoom = map.getZoom();
+    try {
+      const bounds = map.getBounds();
+      const data = zoom < urbanAreaMinZoom ? { type: "FeatureCollection" as const, features: [] }
+        : await urbanAreas.read([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]);
+      const key = data.features.map(feature => feature.id).sort().join(",");
+      if (request === revision && key !== visibleAreas) {
+        map.getSource<import("maplibre-gl").GeoJSONSource>(urbanSource)?.setData(data);
+        visibleAreas = key;
+      }
+    } catch {
+      // Mapped land-use and flat building footprints remain available offline.
+    }
+  }
+  map.on("moveend", updateUrbanAreas);
+  void updateUrbanAreas();
   // Keep the native elevation palette below all land cover, including the
   // urban satellite cutout. Roads, water, fields and mapped woods stay above it.
   map.addLayer({
@@ -40,7 +68,7 @@ export function addLandRelief(map: MapLibre, scenery: string, imagery: string) {
     paint: {
       "color-relief-opacity": ["interpolate", ["linear"], ["zoom"], 4, .58, 10, .74, 16, .6],
       "color-relief-color": ["interpolate", ["linear"], ["elevation"],
-        -400, "#afaf73", 0, "#a1bc69", 350, "#89ad59", 1050, "#afc96b",
+        -400, "#afaf73", 0, "#556B2F", 350, "#4A5D23", 1050, "#556B2F",
         1550, "#769f51", 2350, "#447c52", 3150, "#779458", 3750, "#a6a063",
         4200, "#967f67", 4650, "#a9acaa", 4900, "#dae9ef", 5300, "#fffefa"],
     },
@@ -51,18 +79,28 @@ export function addLandRelief(map: MapLibre, scenery: string, imagery: string) {
     id: "land-urban-base", type: "fill", source: scenery, "source-layer": "landuse", minzoom: 5,
     filter: ["in", ["get", "class"], ["literal", [...developed]]],
     paint: { "fill-color": "#a8aaad" },
-  }, "terrain-field-landuse");
+  }, beforeUrban);
   const protocol = "land-urban-" + ++nextId;
   const masks = new Map<string, Promise<Path2D | undefined>>();
   const lifetime = new AbortController();
   const processor = createUrbanProcessor();
-  function mask(url: string) {
+  function mask(url: string, z: number, x: number, y: number) {
     const cached = masks.get(url);
     if (cached) return cached;
-    const pending = fetch(url, { signal: lifetime.signal }).then(async response => {
+    const mapped = fetch(url, { signal: lifetime.signal }).then(async response => {
       if (response.status === 404 || response.status === 204) return;
       if (!response.ok) throw new Error("No se pudo cargar la delimitación urbana");
       return urbanPath(await response.arrayBuffer());
+    });
+    const official = z < urbanAreaMinZoom ? Promise.resolve(undefined) : urbanAreas.read(urbanTileBounds(z, x, y));
+    const pending = Promise.allSettled([mapped, official]).then(([mapped, official]) => {
+      if (mapped.status === "rejected" && official.status === "rejected") throw mapped.reason;
+      let path = mapped.status === "fulfilled" ? mapped.value : undefined;
+      if (official.status === "fulfilled" && official.value?.features.length) {
+        path ??= new Path2D();
+        appendUrbanAreas(path, official.value, z, x, y);
+      }
+      return path;
     }).catch(error => {
       masks.delete(url);
       throw error;
@@ -80,7 +118,7 @@ export function addLandRelief(map: MapLibre, scenery: string, imagery: string) {
       // One vector mask serves all its higher-resolution imagery tiles.
       const level = Math.min(z, 14);
       const factor = 2 ** (z - level);
-      const path = await mask(tileUrl(template, level, Math.floor(x / factor), Math.floor(y / factor)));
+      const path = await mask(tileUrl(template, level, Math.floor(x / factor), Math.floor(y / factor)), level, Math.floor(x / factor), Math.floor(y / factor));
       signal.throwIfAborted();
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = side;
@@ -100,12 +138,15 @@ export function addLandRelief(map: MapLibre, scenery: string, imagery: string) {
     map.addLayer({
       id: "land-surface", type: "raster", source: "land-surface", minzoom: 5,
       paint: { "raster-fade-duration": 0 },
-    }, "terrain-field-landuse");
+    }, beforeUrban);
   }
   map.on("sourcedata", install);
   install();
   return () => {
     map.off("sourcedata", install);
+    map.off("moveend", updateUrbanAreas);
+    revision++;
+    urbanAreas.dispose();
     lifetime.abort();
     masks.clear();
     processor.dispose();
