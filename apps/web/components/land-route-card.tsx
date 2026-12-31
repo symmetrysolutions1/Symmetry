@@ -47,12 +47,14 @@ function LessonVoice({ name, text, onNotice }: { name: string; text: string; onN
 }
 
 export function LandRouteCard({ phase, farmName, chain, onStepSelect, model, title, message, kicker, guideName, actionLabel,
-  disabled, onAction, onPrevious, onNext, onMinimize, writeError, onInfo, infoOpen, onGuide, impactFacts, facts, companion, gesture }: {
+  disabled, onAction, onPrevious, onNext, onMinimize, writeError, onInfo, infoOpen, onGuide, impactFacts, facts, companion, gesture, routeStage, actionTone = "orange" }: {
   phase: string; farmName: string; chain: GuideChain; onStepSelect: (id: string) => void;
   model: string; title: string; message: string; kicker: string; guideName: string; actionLabel: string;
   disabled?: boolean; onAction: () => void; onPrevious?: () => void; onNext?: () => void; onMinimize: () => void;
   writeError: boolean; onInfo?: () => void; infoOpen?: boolean; onGuide?: () => void;
   companion?: GuideCharacter; gesture?: SamiGesture; facts?: GuideFacts; impactFacts?: GuideFacts;
+  routeStage?: { current: number; stages: { label: string; available: boolean }[]; onSelect: (stage: number) => void };
+  actionTone?: "sky" | "orange";
 }) {
   const factBox = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLElement>(null), header = useRef<HTMLElement>(null), footer = useRef<HTMLElement>(null);
@@ -60,6 +62,7 @@ export function LandRouteCard({ phase, farmName, chain, onStepSelect, model, tit
   const [pages, setPages] = useState(() => guideTextPages(message, text => text.length <= 120));
   const [page, setPage] = useState(0);
   const [notice, setNotice] = useState("");
+  const [stagesOpen, setStagesOpen] = useState(false);
   useEffect(() => {
     const root = card.current, head = header.current, bottom = footer.current, container = body.current, top = heading.current, measure = probe.current;
     if (!root || !head || !bottom || !container || !top || !measure) return;
@@ -88,21 +91,24 @@ export function LandRouteCard({ phase, farmName, chain, onStepSelect, model, tit
     <header inert={infoOpen} ref={header} className={styles.header}>
       <div>
         <small><RouteStar /> MI RUTA · {phase.toLocaleUpperCase("es-CO")}
-          <span className={styles.progress} role="status" aria-label={`Paso ${chain.active + 1} de ${chain.steps.length}`}>{chain.active + 1}/{chain.steps.length}</span>
+          {routeStage && <button type="button" className={styles.stageToggle} aria-label={`Fase ${routeStage.current} de ${routeStage.stages.length}. Elegir fase de Mi ruta`} aria-expanded={stagesOpen} onClick={() => setStagesOpen(!stagesOpen)}>{routeStage.current}/{routeStage.stages.length}</button>}
         </small>
-        <strong title={farmName}>{farmName}</strong>
-        {chain.steps.length > 1 && <GuideStepChain chain={chain} onSelect={onStepSelect} />}
+        <div className={styles.farmStepRow}><strong title={farmName}>{farmName}</strong>
+          {chain.steps.length > 1 && <GuideStepChain chain={chain} onSelect={onStepSelect} />}</div>
       </div>
       {onGuide ? <button type="button" className={styles.samiCall} aria-label={`Hablar con ${guideName}`} onClick={onGuide}><GuideConversationIcon /></button>
         : <LessonVoice key={`${title}/${index}/${pages[index]}`} name={guideName} text={`${title}. ${pages[index]}`} onNotice={setNotice} />}
       {onInfo && <button type="button" aria-label="Ver impacto climático y guardado" aria-expanded={infoOpen} onClick={onInfo}>i</button>}
       <button type="button" aria-label="Minimizar guía" onClick={onMinimize}>−</button>
     </header>
+    {stagesOpen && routeStage && <nav className={styles.stagePicker} aria-label="Elegir fase de Mi ruta">{routeStage.stages.map((stage, index) => <button key={index} type="button" disabled={!stage.available} aria-current={routeStage.current === index + 1 ? "step" : undefined} onClick={() => { routeStage.onSelect(index + 1); setStagesOpen(false); }}>{index + 1}. {stage.label}</button>)}</nav>}
     <div inert={infoOpen} ref={body} className={`${styles.body} ${styles.routeBody}`}>
       <div ref={heading} className={styles.routeLessonHeading} data-companion={Boolean(companion)}>
         {companion && <GuidePortrait character={companion} gesture={gesture} className={styles.cardPortrait} />}
         <div><small data-empty-label={!kicker}>{kicker}{pages.length > 1 && <span className={styles.pageProgress} aria-label={`Página ${index + 1} de ${pages.length}`}>{index + 1}/{pages.length}</span>}</small><h2>{title}</h2></div>
-        <Image src={`/land/models/${model}.png`} width={64} height={64} alt={`Ilustración 3D · ${phase}`} unoptimized />
+        <span className={styles.lessonModelFrame} data-animal={["establo-res", "gallinero", "corral-cerdos"].includes(model)}>
+          <Image src={`/land/models/${model}.png`} width={64} height={64} alt={`Ilustración 3D · ${phase}`} unoptimized />
+        </span>
       </div>
       {facts && <div ref={factBox} className={styles.factBox}><LessonFacts facts={facts} /></div>}
       <p className={styles.routeCopy} aria-live="polite">{pages[index]}</p>
@@ -111,7 +117,7 @@ export function LandRouteCard({ phase, farmName, chain, onStepSelect, model, tit
     <footer inert={infoOpen} ref={footer} className={styles.footer}>
       {writeError && <p className={styles.error} role="alert">No se pudo guardar. Revisa el almacenamiento antes de continuar.</p>}
       {notice && <p className={styles.note} role="status">{notice}</p>}
-      <GuideActionBar tone="orange" label={more ? "Continuar" : actionLabel} disabled={!more && disabled} onAction={more ? () => setPage(index + 1) : onAction} onPrevious={previous} onNext={next} />
+      <GuideActionBar tone={actionTone} label={more ? "Continuar" : actionLabel} disabled={!more && disabled} onAction={more ? () => setPage(index + 1) : onAction} onPrevious={previous} onNext={next} />
     </footer>
     {infoOpen && <aside className={styles.tip} aria-label="Impacto climático y guardado">
       <button type="button" aria-label="Cerrar información" onClick={onInfo} autoFocus>×</button>

@@ -9,14 +9,14 @@ import { reviewNeighbors, RouteStar } from "./land-guide-chain";
 import { LandRouteCard } from "./land-route-card";
 import { animalJourney } from "./land-animal-journey";
 import { LandAnimalGuide } from "./land-animal-guide";
-import { exportEstimate, harvestProgress, harvestSteps, routePhases } from "./land-harvest-guide";
+import { exportEstimate, harvestProgress, harvestSteps, marketSteps, routeOrder, routePhases, routeStageNumber } from "./land-harvest-guide";
 import { SamiScene } from "./land-sami-scene";
 import type { GuideChain } from "./land-guide-progress";
 import styles from "./land-guide.module.css";
 
 type Settings = NonNullable<Land["guide"]>;
 export type RouteAction = Extract<WelcomeAction, "create-farm" | "add-plot" | "resize-plot" | "plant" | "inspect-crop">
-  | "harvest" | "stock" | "market" | "improve";
+  | "harvest" | "animal-stock" | "stock" | "market" | "improve";
 
 export function LandGuide({ land, farm, busy, ready, writeError, activity = "idle", onSettings, onAction, onAnimalAction, onFocus }: {
   land: Land; farm?: Farm; busy: boolean; ready: boolean; writeError: boolean; activity?: GuideActivity;
@@ -32,9 +32,10 @@ export function LandGuide({ land, farm, busy, ready, writeError, activity = "idl
   const animals = farm ? animalJourney(land, farm) : undefined;
   const started = farm && land.guide?.welcomeLessons?.[farm.id]?.includes("resources-started");
   const resource = missionStepProgress(land, farm, started ? "improvements" : activity)[2];
-  const { phases, active } = routePhases(welcomeDone, planting.complete, harvest.complete, animals?.completed === 5, resource.complete);
+  const { phases, active } = routePhases(welcomeDone, planting.complete, harvest.harvestComplete, animals?.completed === 5, resource.complete, harvest.marketComplete);
   const counts = [[route.completed, route.steps.length], [planting.completed, planting.steps.length],
-    [harvest.completed, harvestSteps.length], [animals?.completed ?? 0, 5], [resource.completed, resource.steps.length]];
+    [Math.min(harvest.completed, harvestSteps.length), harvestSteps.length], [animals?.completed ?? 0, 5],
+    [resource.completed, resource.steps.length], [harvest.marketComplete ? 1 : 0, marketSteps.length]];
   const farmKey = farm?.id ?? "new";
   const [view, setView] = useState<{ farm: string; chapter: number }>();
   const [review, setReview] = useState<{ farm: string; chapter: number; step: number }>();
@@ -44,7 +45,7 @@ export function LandGuide({ land, farm, busy, ready, writeError, activity = "idl
   const phase = phases[chapter];
   const reviewing = review?.farm === farmKey && review.chapter === chapter;
   const lessons = chapter === 1 ? planting : route;
-  const steps = chapter === 2 ? harvestSteps : resource.steps;
+  const steps = chapter === 2 ? harvestSteps : chapter === 5 ? marketSteps : resource.steps;
   const initialIndex = chapter < 2 ? lessons.active : Math.min(counts[chapter][0], steps.length - 1);
   const index = reviewing ? Math.min(review.step, counts[chapter][1] - 1) : initialIndex;
   const step = lessons.steps[index] ?? lessons.steps[0];
@@ -59,17 +60,30 @@ export function LandGuide({ land, farm, busy, ready, writeError, activity = "idl
     onSettings({ minimized: false });
     if (farm) onFocus(target === 1 || target === 2 ? "planting" : target === 4 ? "care" : "territory");
   }
+  const routeStage = {
+    current: chapter === 0 ? route.steps[index].phase === "Acompañante" ? 1 : route.steps[index].phase === "Finca" ? 2 : 3 : routeStageNumber(chapter),
+    stages: ["Acompañante", "Definir finca", "Instalar lote", "Siembra", "Animales", "Mejoras", "Cosecha", "Mercado"].map((label, position) => ({
+      label, available: position < 3 ? !welcomeDone && position <= (route.steps[route.active].phase === "Acompañante" ? 0 : route.steps[route.active].phase === "Finca" ? 1 : 2)
+        : phases[[1, 3, 4, 2, 5][position - 3]]?.available ?? false,
+    })),
+    onSelect: (stage: number) => {
+      if (stage <= 3) {
+        const first = route.steps.find(item => item.phase === ["Acompañante", "Finca", "Lotes"][stage - 1]);
+        if (first) selectStep(first.id);
+      } else openChapter([1, 3, 4, 2, 5][stage - 4]);
+    },
+  };
   const welcomePhase = route.steps.filter(item => item.phase === route.steps[route.active].phase);
   const summary = chapter === 0
     ? route.steps[route.active].phase + " · " + welcomePhase.filter(item => item.complete).length + "/" + welcomePhase.length
     : phase.label + " · " + counts[chapter].join("/");
-  const nav = welcomeDone && <nav className={styles.missionNav} aria-label="Misiones de Mi ruta">{phases.slice(1).map((item, position) => {
-    const target = position + 1;
+  const nav = welcomeDone && <nav className={styles.missionNav} aria-label="Misiones de Mi ruta">{routeOrder.slice(1).map((target) => {
+    const item = phases[target];
     const [done, total] = counts[target];
     return <button key={item.label} type="button" disabled={busy || !item.available} aria-current={chapter === target ? "step" : undefined}
-      aria-label={`Misión ${target + 3} · ${item.label} · ${done} de ${total} pasos completados`}
+      aria-label={`Misión ${routeStageNumber(target)} · ${item.label} · ${done} de ${total} pasos completados`}
       data-complete={item.complete} style={{ backgroundSize: `${done / total * 100}% 100%` }} onClick={() => openChapter(target)}>
-      <span aria-hidden="true">{target + 3}</span><strong>{item.label}</strong><small>{done}/{total}</small>
+      <span aria-hidden="true">{routeStageNumber(target)}</span><strong>{item.label}</strong><small>{done}/{total}</small>
     </button>;
   })}</nav>;
   if (busy) return nav;
@@ -78,7 +92,7 @@ export function LandGuide({ land, farm, busy, ready, writeError, activity = "idl
       <RouteStar /><span className={styles.launcherLabel}>Mi ruta</span><small>{summary}</small>
     </button></div></>;
   if (chapter === 3 && farm) return <>{nav}<LandAnimalGuide key={farmKey} land={land} farm={farm} ready={ready} writeError={writeError}
-    onSettings={onSettings} onAction={() => { setView({ farm: farmKey, chapter: 3 }); onAnimalAction(); }} onFinish={() => openChapter(4)} /></>;
+    onSettings={onSettings} onAction={() => { setView({ farm: farmKey, chapter: 3 }); onAnimalAction(); }} onFinish={() => openChapter(4)} routeStage={routeStage} /></>;
 
   const chain: GuideChain = chapter < 2 ? welcomeChain(lessons, index, chapter === 0 ? "Bienvenida" : "Mi ruta") : {
     title: phase.label, active: index, complete: phase.complete,
@@ -102,32 +116,35 @@ export function LandGuide({ land, farm, busy, ready, writeError, activity = "idl
   const crop = farm && lessonPlot(land, farm, "inspect-crop");
   const noPlot = farm && !lessonPlot(land, farm, "resize-plot");
   const delivery = harvest.item;
-  const harvestStep = harvestSteps[index];
+  const harvestStep = chapter === 5 ? marketSteps[index] : harvestSteps[index];
   const resourceStep = resource.steps[index];
   const finished = phase.complete && !reviewing;
   const needsPlant = chapter === 2 && !delivery && !crop;
   const needsFarm = welcomeDone && !farm;
   const guideTitle = step.id === "guide" ? "Hola, soy " + character.name : step.title;
-  const model = chapter < 2 ? step.model : chapter === 2 ? harvestStep.model : farm?.improvements.includes("solar") ? "mejora-solar" : "mejora-agua";
+  const model = chapter < 2 ? step.model : chapter === 2 || chapter === 5 ? harvestStep.model : farm?.improvements.includes("solar") ? "mejora-solar" : "mejora-agua";
   const title = writeError ? "Revisemos el guardado" : needsFarm ? "Primero necesitamos una finca"
     : reviewing && chapter === 4 && resource.complete ? "Tus mejoras" : chapter < 2 ? guideTitle : chapter === 2 ? finished ? "¡Cosecha revisada!" : needsPlant ? "Prepara otra siembra" : harvestStep.title
-    : finished ? "¡Completaste tu ruta!" : resourceStep.title;
+    : chapter === 5 ? finished ? "¡Mercado revisado!" : harvestStep.title
+    : finished ? "¡Mejoraste tu finca!" : resourceStep.title;
   const message = writeError ? "El navegador no pudo guardar los cambios. Revisa el almacenamiento del dispositivo."
     : needsFarm ? "Ubica una finca en el mapa para continuar con Siembra."
     : chapter < 2 ? step.id === "guide" && step.complete ? "Para cambiar de acompañante, toca mi retrato en Centro de gestión."
       : reviewing && step.action === "plant" ? crop ? "Tu siembra quedó registrada. Puedes consultar el cultivo y su avance en Ver estado." : "Tu primera siembra ya quedó registrada en el historial de esta finca."
       : welcomeMessage(step, land, farm)
-    : chapter === 2 ? finished ? "Ya revisaste el inventario y evaluaste el mercado. Ahora vamos a cuidar los animales."
+    : chapter === 2 ? finished ? "Revisaste la cosecha vegetal y los productos registrados de tus animales. Ahora puedes evaluar el mercado."
       : needsPlant ? "No hay un cultivo activo. Elige un lote y siembra para poder registrar la cosecha."
       : reviewing ? "Estos son los datos de tu cosecha registrada. Revisarlos conserva el inventario y el saldo."
       : harvestStep.message
-    : finished ? "Tu finca ya cuenta con una mejora. Puedes revisar las misiones y seguir jugando en el mapa."
+    : chapter === 5 ? finished ? "Ya revisaste el mercado. Puedes comparar los productos almacenados y seguir ampliando la producción de tu finca."
+      : reviewing ? "Puedes volver a consultar el mercado cuando cambien tus existencias." : harvestStep.message
+    : finished ? "Tu finca ya cuenta con una mejora. Ahora podemos revisar la cosecha y el mercado."
       : reviewing && resource.complete ? "Estas son las mejoras que tienes en la finca. Puedes seguir jugando desde el mapa." : resourceStep.text;
   const historicalCrop = reviewing && chapter === 1 && !crop && delivery && (step.action === "plant" || step.action === "inspect-crop");
   const facts: GuideFacts | undefined = writeError ? undefined
     : historicalCrop ? [["Lote", delivery.plotName], ["Cultivo", delivery.crop + " · cosechado"]]
     : chapter < 2 ? welcomeFacts(step, land, farm)
-    : chapter === 2 && delivery && reviewing && index === 2 ? [
+    : chapter === 5 && delivery ? [
       ["Destino", delivery.sold ? "Vendido" : delivery.euReservation ? "Reserva UE" : "En bodega"],
       ["Margen parcial estimado", exportEstimate(delivery).margin.toLocaleString("es-CO") + " COP"],
     ]
@@ -136,14 +153,15 @@ export function LandGuide({ land, farm, busy, ready, writeError, activity = "idl
       ["Energía solar", farm?.improvements.includes("solar") ? "Instalada" : "Sin instalar"]] : undefined;
 
   function finishChapter() {
-    if (chapter === 4) { setReview(undefined); onSettings({ minimized: true }); }
-    else openChapter(chapter + 1);
+    if (chapter === 5) { setReview(undefined); onSettings({ minimized: true }); }
+    else openChapter(chapter === 1 ? 3 : chapter === 3 ? 4 : chapter === 4 ? 2 : 5);
   }
-  const nextLabel = chapter === 1 ? "Ir a Cosecha" : chapter === 2 ? "Ir a Animales" : "Terminar mi ruta";
+  const nextLabel = chapter === 1 ? "Ir a Animales" : chapter === 4 ? "Ir a Cosecha" : chapter === 2 ? "Ir a Mercado" : "Terminar mi ruta";
   const actionLabel = writeError ? "Entendido" : needsFarm ? "Ubicar finca" : reviewing
     ? next ? next.id === "lot-purpose" ? "Revisar primer lote" : next.id === "plant-status" ? "Revisar mi siembra" : "Siguiente paso" : nextLabel
     : chapter < 2 ? step.action === "inspect-crop" && !crop ? "Siguiente paso" : step.action === "resize-plot" && noPlot ? "Añadir lote" : step.label
     : finished ? nextLabel : chapter === 2 ? needsPlant ? "Preparar siembra" : harvestStep.label
+    : chapter === 5 ? harvestStep.label
     : index === 0 ? "Buscar mi finca" : "Elegir mejora";
   function act() {
     if (writeError) { dismiss(); return; }
@@ -156,11 +174,11 @@ export function LandGuide({ land, farm, busy, ready, writeError, activity = "idl
       } else if (step.action === "resize-plot" && noPlot) onAction("add-plot");
       else if ((step.action === "lesson" || step.action === "finish" || (step.action === "inspect-crop" && !crop)) && farm) {
         onSettings({ ...lessonSettings(land, farm, step.id), ...(step.id === "lot-expand" ? { welcomeFinished: true } : {}) });
-        if (step.action === "finish") { setView({ farm: farmKey, chapter: chapter + 1 }); setReview(undefined); }
+        if (step.action === "finish") { setView({ farm: farmKey, chapter: chapter === 0 ? 1 : 3 }); setReview(undefined); }
       } else onAction(step.action as RouteAction);
     } else {
       setView({ farm: farmKey, chapter });
-      onAction(chapter === 2 ? needsPlant ? "plant" : harvestStep.id : "improve");
+      onAction(chapter === 2 || chapter === 5 ? needsPlant ? "plant" : harvestStep.id : "improve");
     }
   }
   const impact = farm ? learningImpact(land, farm) : null;
@@ -183,5 +201,5 @@ export function LandGuide({ land, farm, busy, ready, writeError, activity = "idl
         companion={character} gesture={finished ? "celebrate" : chapter < 2 ? step.gesture : "point"}
         kicker={chapter === 0 ? step.phase + (reviewing ? " · Repaso" : "") : reviewing ? "Repaso" : ""} actionLabel={actionLabel} disabled={!canAct} onAction={act} {...arrows}
         onMinimize={() => { setImpactOpen(false); onSettings({ minimized: true }); }} writeError={writeError} onInfo={() => setImpactOpen(!impactOpen)} infoOpen={impactOpen} impactFacts={impactFacts}
-        onGuide={chapter === 0 ? () => setManual(checkpoint) : undefined} />}</>;
+        onGuide={chapter === 0 ? () => setManual(checkpoint) : undefined} routeStage={routeStage} actionTone={chapter === 0 ? "sky" : "orange"} />}</>;
 }

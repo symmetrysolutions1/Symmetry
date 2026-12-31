@@ -152,6 +152,7 @@
 .launcher small { margin-left: 4px; border-color: var(--orange, #ff4e20); }
 .launcher small, .progress { color: #fff; }
 .launcher small { background: #2b5464; border: 0; color: var(--orange, #ff4e20); text-shadow: 0 0 4px #ff4e2099, 0 0 8px #ff4e2055; white-space: nowrap; }
+.launcher small { color: #ff682f; text-shadow: 0 0 5px #ff4e20e0, 0 0 11px #ff4e2099; }
 .card .footer .primary { min-height: 22px; padding: 0 8px; color: #000; line-height: 20px; }
 .task { grid-template-columns: minmax(0, 1fr) 64px; }
 .task p { grid-column: 1 / -1; }
@@ -187,9 +188,21 @@
 .routeCard { height: auto; max-height: min(360px, calc(100dvh - env(safe-area-inset-top, 0px) - var(--guide-top) - 48px)); grid-template-rows: auto auto auto; }
 .routeCard .header small { font: 400 10px/1.15 system-ui, sans-serif; letter-spacing: 0; white-space: nowrap; }
 .routeCard .header strong { line-height: 1.15; }
+.routeCard .header .farmStepRow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.routeCard .header .farmStepRow strong { flex: none; max-width: 40%; }
+.routeCard .header .farmStepRow ol { flex: 1; justify-content: center; margin: 0; }
+.routeCard .header .stageToggle { width: auto; height: auto; min-height: 0; margin-left: 3px; padding: 2px 6px; border: 0; border-radius: 8px; background: #153a46; color: #ff682f; font: 700 10px/1.2 system-ui,sans-serif; text-shadow: 0 0 5px #ff4e20a8; }
+.routeCard .header .stageToggle:hover { background: #245468; }
+.stagePicker { position: absolute; z-index: 5; top: 59px; left: 8px; right: 8px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 3px; padding: 6px; border: 1px solid #4895ae; border-radius: 9px; background: #081622; box-shadow: 0 6px 18px #0009; }
+.stagePicker button { min-height: 28px; padding: 4px 5px; border: 1px solid #294658; border-radius: 6px; background: #102c3a; color: #d4f3ff; font: 600 10px/1.2 system-ui,sans-serif; text-align: left; }
+.stagePicker button[aria-current="step"] { border-color: #ff682f; color: #ff682f; }
+.stagePicker button:disabled { opacity: .45; }
 .routeCard .routeBody { position: relative; display: flex; flex-direction: column; gap: 8px; overflow: clip; padding: 8px 10px; }
 .routeLessonHeading { display: grid; grid-template-columns: minmax(0, 1fr) 56px; gap: 8px; align-items: center; flex: none; }
 .routeLessonHeading > div { min-width: 0; }
+.lessonModelFrame { display: block; width: 50px; height: 50px; overflow: hidden; }
+.lessonModelFrame img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.lessonModelFrame[data-animal="true"] img { object-fit: cover; object-position: 64% center; transform: scale(1.16); }
 .routeLessonHeading small { display: flex; align-items: center; justify-content: space-between; gap: 5px; color: #80dfff; font-size: 9px; line-height: 1.3; }
 .routeLessonHeading h2 { margin: 4px 0 0; color: var(--orange, #ff4e20); font-size: 17px; line-height: 1.25; overflow-wrap: anywhere; }
 .routeLessonHeading img { display: block; width: 56px; height: 56px; object-fit: contain; }
@@ -220,9 +233,10 @@
 .routeLessonHeading small[data-empty-label="true"] { justify-content: flex-end; }
 .routeLessonHeading small:empty + h2 { margin-top: 0; }
 
-.routeLessonHeading[data-companion="true"] { grid-template-columns: 58px minmax(0,1fr) 44px; gap: 6px; }
+.routeLessonHeading[data-companion="true"] { grid-template-columns: 58px minmax(0,1fr) 50px; gap: 6px; }
 .cardPortrait { display: block; width: 58px; height: 58px; }
-.routeLessonHeading[data-companion="true"] img { width: 44px; height: 44px; }
+.routeLessonHeading[data-companion="true"] img { width: 50px; height: 50px; }
+@media (max-width: 620px) { .routeLessonHeading, .routeLessonHeading[data-companion="true"] { grid-template-columns: minmax(0,1fr) 50px; } .routeLessonHeading[data-companion="true"] { grid-template-columns: 58px minmax(0,1fr) 50px; } .routeLessonHeading img { width: 50px; height: 50px; } }
 .factBox { flex: none; }
 .factBox dl { margin: 0; }
 .routeCard .tip { position: absolute; z-index: 2; top: 5px; right: 5px; left: 5px; max-width: 360px; margin-left: auto; padding: 8px 12px; border-radius: 12px; background: #fff3b5; color: #111; font: 500 12px/1.35 system-ui,sans-serif; box-shadow: 0 6px 16px #0006; }
