@@ -8,7 +8,7 @@ export const farmMissions = [
     detail: "Añade un lote y registra una siembra. Elige el cultivo y el método de siembra.",
     learning: "Registrar el cultivo y su superficie inicia el seguimiento agrícola. El crecimiento mantiene sus tiempos aproximados." },
   { id: "care", title: "Cuida los recursos", model: "mejora-agua",
-    detail: "Instala captación de agua lluvia o paneles solares en esta finca. Puedes elegir cualquiera de las dos mejoras.",
+    detail: "Con capacidad productiva, tu finca puede generar ingresos simulados para invertir en agua o energía solar. Instala una mejora y revisa su costo.",
     learning: "El agua y la energía son parte del manejo de la finca. Sus ahorros necesitan datos de uso y una referencia para calcularse." },
 ] as const satisfies ReadonlyArray<{ id: FarmMissionId; title: string; model: string; detail: string; learning: string }>;
 
@@ -92,8 +92,8 @@ export const missionSteps = [
     { title: "Registra tu primera siembra", text: "Elige semilla, plántula o esqueje y confirma la siembra para iniciar su seguimiento." },
   ],
   [
-    { title: "Piensa en el agua y la energía", text: "Toca la casa en el mapa. En primer plano, abre Mejoras para comparar captación de lluvia y energía solar." },
-    { title: "Instala tu mejora", text: "Selecciona captación de agua lluvia o paneles solares. La mejora y su costo simulado quedarán registrados." },
+    { title: "Invierte en tu finca", text: "La producción puede generar ingresos. Abre Mejoras en la casa y compara el costo de captar agua lluvia o instalar energía solar." },
+    { title: "Desarrolla tu mejora", text: "Puedes montar varios paneles sobre terreno libre o un techo. Define cuántos necesitas y ajusta el área antes de guardar la instalación." },
   ],
 ] as const;
 

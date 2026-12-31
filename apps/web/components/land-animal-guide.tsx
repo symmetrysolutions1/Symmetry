@@ -10,9 +10,10 @@ import { LandRouteCard } from "./land-route-card";
 import { lessonSettings } from "./land-welcome";
 import styles from "./land-guide.module.css";
 
-export function LandAnimalGuide({ land, farm, ready, writeError, onSettings, onAction, onFinish }: {
+export function LandAnimalGuide({ land, farm, ready, writeError, onSettings, onAction, onFinish, routeStage }: {
   land: Land; farm: Farm; ready: boolean; writeError: boolean;
   onSettings: (settings: Partial<NonNullable<Land["guide"]>>) => void; onAction: () => void; onFinish: () => void;
+  routeStage: { current: number; stages: { label: string; available: boolean }[]; onSelect: (stage: number) => void };
 }) {
   const journey = animalJourney(land, farm);
   const character = selectedGuide(land.guide);
@@ -47,11 +48,12 @@ export function LandAnimalGuide({ land, farm, ready, writeError, onSettings, onA
     <RouteStar /><span className={styles.launcherLabel}>Mi ruta</span><small>Animales · {journey.completed}/5</small>
   </button></div>;
   return <LandRouteCard key={`${checkpoint}/${Boolean(started)}`} phase="Animales" farmName={farm.name} chain={chain} onStepSelect={selectStep}
+    routeStage={routeStage}
     model={reviewing?.model ?? journey.next?.model ?? "establo-res"} guideName={character.name}
     companion={character} gesture={journey.next ? "point" : "celebrate"}
     facts={event && reviewing ? [["Producto", reviewing.label], ["Registro", new Date(event.at).toLocaleDateString("es-CO")]] : undefined}
     kicker="LECHE · RES · HUEVOS · POLLO · CERDO" title={started || reviewing || !journey.next ? title : "Ahora, cuidemos a tus animales"}
-    message={`${started || reviewing || !journey.next ? message : "Ya revisaste la cosecha. Ahora vamos a preparar un hogar para cada animal y a cuidar su alimentación."}\n\n${journey.products.map(product => `${product.complete ? "✓" : "○"} ${product.label}`).join(" · ")}`}
+    message={`${started || reviewing || !journey.next ? message : "Tu siembra está en marcha. Vamos a preparar un hogar para cada animal y a cuidar su alimentación."}\n\n${journey.products.map(product => `${product.complete ? "✓" : "○"} ${product.label}`).join(" · ")}`}
     actionLabel={reviewing ? next ? "Siguiente paso" : journey.next ? "Continuar con animales" : "Ir a Mejoras" : !journey.next ? "Ir a Mejoras" : started ? journey.action : "Empezar animales"} disabled={!ready && !reviewing}
     onAction={() => started || reviewing || !journey.next ? act() : onSettings({ ...lessonSettings(land, farm, "animals-started"), animalsStarted: true })}
     onPrevious={previous ? () => selectStep(previous.id) : undefined} onNext={next ? () => selectStep(next.id) : undefined}

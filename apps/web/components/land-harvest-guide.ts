@@ -16,11 +16,16 @@ export function exportEstimate({ kg, crop }: Pick<Harvest, "kg" | "crop">) {
 
 export const harvestSteps = [
   { id: "harvest", title: "Del lote a la bodega", model: "cosechar-siembra", label: "Buscar mi siembra",
-    message: "Toca el cultivo y elige Cosechar. Revisa los kilos antes de confirmar. En la simulación, la cosecha libera el lote." },
+    message: "Abramos el cultivo y elige Cosechar. Revisa los kilos antes de confirmar. En la simulación, la cosecha libera el lote." },
+  { id: "animal-stock", title: "Productos de tus animales", model: "establo-res", label: "Revisar producción animal",
+    message: "En la casa, abre Almacenamiento. Allí verás leche, carne y huevos registrados en la finca. El peso queda pendiente hasta medirlo." },
   { id: "stock", title: "Revisa tu cosecha", model: "almacenamiento", label: "Buscar mi bodega",
-    message: "Toca la casa de tu finca y abre Almacenamiento. Comprueba el cultivo, el lote y el peso que ingresó." },
-  { id: "market", title: "¿Conviene exportar?", model: "exportar-mercados", label: "Evaluar el mercado",
-    message: "En la casa, abre Almacenamiento. Compara el ingreso con los costos y decide si guardas el producto o reservas un destino." },
+    message: "Abre Almacenamiento en la casa. Comprueba el cultivo, el lote y el peso que ingresó." },
+] as const;
+
+export const marketSteps = [
+  { id: "market", title: "¿Conviene vender?", model: "exportar-mercados", label: "Evaluar el mercado",
+    message: "En la casa, revisa el mercado y compara el valor de tus cosechas y productos animales. Decide qué guardar y qué vender." },
 ] as const;
 
 export function harvestProgress(land: Land, farm?: Farm) {
@@ -30,20 +35,28 @@ export function harvestProgress(land: Land, farm?: Farm) {
   const item = entries.find(entry => lessons.includes("market/" + entry.id))
     ?? entries.find(entry => lessons.includes("stock/" + entry.id))
     ?? entries.find(entry => !entry.sold) ?? entries[0];
-  const completed = !item ? 0 : lessons.includes("market/" + item.id) ? 3
-    : lessons.includes("stock/" + item.id) ? 2 : 1;
-  return { item, completed, complete: completed === harvestSteps.length };
+  const completed = !item ? 0 : lessons.includes("market/" + item.id) ? 4
+    : lessons.includes("stock/" + item.id) ? 3 : lessons.includes("animal-stock") ? 2 : 1;
+  return { item, completed, harvestComplete: completed >= harvestSteps.length, marketComplete: completed === harvestSteps.length + marketSteps.length,
+    complete: completed === harvestSteps.length + marketSteps.length };
 }
 
-export function routePhases(welcome: boolean, planting: boolean, harvest: boolean, animals: boolean, improvements: boolean) {
+export const routeOrder = [0, 1, 3, 4, 2, 5] as const;
+export const routeStageNumber = (chapter: number) => chapter === 2 ? 7 : chapter === 5 ? 8 : chapter === 3 ? 5 : chapter === 4 ? 6 : chapter + 3;
+
+export function routePhases(welcome: boolean, planting: boolean, harvest: boolean, animals: boolean, improvements: boolean, market = false) {
   const phases = [
     { label: "Bienvenida", complete: welcome },
     { label: "Siembra", complete: planting },
     { label: "Cosecha", complete: harvest },
     { label: "Animales", complete: animals },
     { label: "Mejoras", complete: improvements },
+    { label: "Mercado", complete: market },
   ];
-  const pending = phases.findIndex(phase => !phase.complete);
-  const active = pending < 0 ? phases.length - 1 : pending;
-  return { active, phases: phases.map((phase, index) => ({ ...phase, available: index <= active && (index > 0 || !welcome) })) };
+  const pending = routeOrder.find(index => !phases[index].complete);
+  const active = pending ?? 5;
+  const activePosition = routeOrder.indexOf(active);
+  return { active, phases: phases.map((phase, index) => ({ ...phase,
+    available: (index > 0 || !welcome) && (routeOrder.findIndex(chapter => chapter === index) <= activePosition || phase.complete),
+  })) };
 }

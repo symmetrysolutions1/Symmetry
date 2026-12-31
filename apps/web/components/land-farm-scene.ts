@@ -1,5 +1,5 @@
 import { MercatorCoordinate, type CustomLayerInterface, type Map as MapLibre } from "maplibre-gl";
-import { animalStructureFootprint, cropGrowth, farmBoundary, fromFarmMeters, livestock, reliefHeight, sampleFarmRelief, toFarmMeters, toMeters, type Coordinate, type Farm, type FarmRelief, type FarmStructure, type LandResource, type LivestockBuild, type Plot } from "./land-model";
+import { animalStructureFootprint, cropGrowth, farmBoundary, fromFarmMeters, livestock, reliefHeight, sampleFarmRelief, toFarmMeters, toMeters, type Coordinate, type Farm, type FarmRelief, type FarmStructure, type LandResource, type LivestockBuild, type Plot, type SolarInstallation } from "./land-model";
 import { advanceLivestockHerd, placeLivestockShelter, planLivestockHerd } from "./land-livestock-layout";
 import { loadLandModel, type MeshData } from "./land-map-models";
 import { forestMesh } from "./land-forest";
@@ -129,6 +129,37 @@ function appendTriangle(data: number[], a: Vertex, b: Vertex, c: Vertex, color: 
   const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
   const length = Math.hypot(...n) || 1;
   for (const point of [a, b, c]) data.push(...point, ...n.map((value) => value / length), ...color);
+}
+
+function solarGeometry(gl: WebGL2RenderingContext, installation: SolarInstallation): Geometry {
+  const data: number[] = [];
+  const columns = Math.max(1, Math.min(installation.count, Math.floor(installation.width / 2)));
+  const rows = Math.ceil(installation.count / columns);
+  const cellWidth = installation.width / columns, cellDepth = installation.depth / rows;
+  const panelWidth = Math.min(1.9, cellWidth * .88), panelDepth = Math.min(1.05, cellDepth * .82);
+  const height = installation.mount === "roof" ? .22 : 1.3;
+  for (let index = 0; index < installation.count; index++) {
+    const x = -installation.width / 2 + cellWidth * (index % columns + .5);
+    const z = -installation.depth / 2 + cellDepth * (Math.floor(index / columns) + .5);
+    const x0 = x - panelWidth / 2, x1 = x + panelWidth / 2, z0 = z - panelDepth / 2, z1 = z + panelDepth / 2;
+    const near = height - .15, far = height + .15;
+    const a: Vertex = [x0, near, z0], b: Vertex = [x1, near, z0], c: Vertex = [x1, far, z1], d: Vertex = [x0, far, z1];
+    appendTriangle(data, a, c, b, [.04, .17, .29]); appendTriangle(data, a, d, c, [.05, .23, .36]);
+    const rim: Vertex = [.48, .72, .78];
+    const line = .045;
+    for (const [p, q] of [[a, b], [b, c], [c, d], [d, a]] as const) {
+      const edge: Vertex = [0, line, 0];
+      const p2: Vertex = [p[0] + edge[0], p[1] + edge[1], p[2] + edge[2]];
+      const q2: Vertex = [q[0] + edge[0], q[1] + edge[1], q[2] + edge[2]];
+      appendTriangle(data, p, q, q2, rim); appendTriangle(data, p, q2, p2, rim);
+    }
+    if (installation.mount === "ground") {
+      const leg: Vertex = [.22, .31, .36];
+      appendTriangle(data, [x0 + .12, .08, z0], [x0 + .12, near, z0], [x0 + .2, near, z0], leg);
+      appendTriangle(data, [x1 - .12, .08, z0], [x1 - .2, near, z0], [x1 - .12, near, z0], leg);
+    }
+  }
+  return upload(gl, data);
 }
 
 function triangulate(points: Array<[number, number]>) {
@@ -668,6 +699,7 @@ export function addFarmScene(map: MapLibre) {
   const parcels = new Map<string, Parcel>();
   const plotSurfaces = new Map<string, PlotSurface>();
   const structureFootprints = new Map<string, { ground: Geometry; fence: Geometry }>();
+  const solarSurfaces = new Map<string, Geometry>();
   const penLayouts = new Map<string, {
     shelter: NonNullable<ReturnType<typeof placeLivestockShelter>>;
     herd: ReturnType<typeof planLivestockHerd>;
@@ -912,6 +944,18 @@ export function addFarmScene(map: MapLibre) {
           }
         }
       }
+      for (const farm of farms) for (const installation of farm.solarInstallations ?? []) {
+        const location = installation.mount === "roof"
+          ? installation.roof === "house" ? farm.houseLocation ?? farm.center : farm.structures?.find(item => item.kind === installation.roof)?.location
+          : installation.location;
+        if (!location || !bounds.contains(location)) continue;
+        const ground = terrainElevation(map, farm, location);
+        if (ground === null) continue;
+        let mesh = solarSurfaces.get(installation.id);
+        if (!mesh) { mesh = solarGeometry(context, installation); solarSurfaces.set(installation.id, mesh); }
+        const roofHeight = installation.mount === "roof" ? installation.roof === "house" ? Math.max(3, (buildings.get("casa-finca")?.size[1] ?? 6) * .75) : 3.4 : 0;
+        draw(mesh, location, ground + roofHeight + .18, 1, 1, 1, undefined, false, -(farm.bearing ?? 0));
+      }
       if (visibleAnimals.length && !document.hidden && !animationTimer) animationTimer = setTimeout(() => {
         animationTimer = undefined;
         if (!document.hidden) map.triggerRepaint();
@@ -974,6 +1018,7 @@ export function addFarmScene(map: MapLibre) {
       for (const surface of plotSurfaces.values()) gl.deleteBuffer(surface.mesh.buffer);
       for (const surface of resourceSurfaces.values()) if (surface) gl.deleteBuffer(surface.mesh.buffer);
       for (const footprint of structureFootprints.values()) { gl.deleteBuffer(footprint.ground.buffer); gl.deleteBuffer(footprint.fence.buffer); }
+      for (const surface of solarSurfaces.values()) gl.deleteBuffer(surface.buffer);
       for (const model of buildings.values()) gl.deleteBuffer(model.buffer);
       if (vao) gl.deleteVertexArray(vao);
       if (program) gl.deleteProgram(program);
@@ -1041,6 +1086,8 @@ export function addFarmScene(map: MapLibre) {
         parcels.delete(farmId);
       }
       if (farmsChanged && gl) for (const footprint of structureFootprints.values()) { gl.deleteBuffer(footprint.ground.buffer); gl.deleteBuffer(footprint.fence.buffer); }
+      if (farmsChanged && gl) for (const surface of solarSurfaces.values()) gl.deleteBuffer(surface.buffer);
+      if (farmsChanged) solarSurfaces.clear();
       if (farmsChanged) {
         structureFootprints.clear();
         penLayouts.clear();

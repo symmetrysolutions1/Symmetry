@@ -21,6 +21,7 @@ const { guideCharacters, selectedGuide, adjacentGuide } = load('land-guide-chara
 const { animalJourney, completeAnimalProduction } = load('land-animal-journey', { './land-model': model });
 const { walkthroughStorage, landStorageKey, previewStorageKey } = load('land-storage');
 const { initialBuildPoint } = load('land-build-placement', { './land-model': model });
+const { solarInstallationError } = load('land-solar', { './land-model': model });
 const { missionGuideChain, animalGuideChain } = load('land-guide-progress', { './land-missions': { missionSteps } });
 const { welcomeRoute, plantingRoute, welcomeChain, welcomeMessage, welcomeFacts, lessonPlot, lessonSettings } = load('land-welcome', { './land-model': model, './land-missions': { missionProgress } });
 const { guideTextPages } = load('land-guide-pages');
@@ -444,20 +445,42 @@ test('local practice uses a separate save from both the ordinary and demo games'
   assert.equal(walkthroughStorage('?recorrido=practica','example.com').preview, false);
 });
 
-const { routePhases, harvestProgress, exportEstimate } = load('land-harvest-guide');
+const { routePhases, routeOrder, routeStageNumber, harvestProgress, exportEstimate } = load('land-harvest-guide');
 
-test('seven phases close the first three together and start the mission bar at siembra', () => {
+test('eight phases close the first three together and start the mission bar at siembra', () => {
   const intro = routePhases(false, false, false, false, false);
   assert.equal(intro.active, 0);
-  assert.deepEqual(intro.phases.slice(1).map(p => p.label), ['Siembra', 'Cosecha', 'Animales', 'Mejoras']);
-  for (let n = 1; n <= 4; n++) {
-    const route = routePhases(true, n > 1, n > 2, n > 3, false);
-    assert.equal(route.active, n);
+  assert.deepEqual(routeOrder.slice(1).map(i => intro.phases[i].label), ['Siembra', 'Animales', 'Mejoras', 'Cosecha', 'Mercado']);
+  assert.deepEqual(routeOrder.slice(1).map(routeStageNumber), [4, 5, 6, 7, 8]);
+  for (const [input, active] of [
+    [[true, false, false, false, false], 1],
+    [[true, true, false, false, false], 3],
+    [[true, true, false, true, false, false], 4],
+    [[true, true, false, true, true, false], 2],
+    [[true, true, true, true, true, false], 5],
+  ]) {
+    const route = routePhases(...input);
+    assert.equal(route.active, active);
     assert.equal(route.phases[0].available, false);
-    assert.ok(route.phases.every((p, i) => p.available === (i > 0 && i <= n)));
+    assert.ok(route.phases[active].available);
   }
-  assert.equal(routePhases(true,true,false,true,true).active, 2, 'old production and upgrades do not bypass harvest');
-  assert.equal(routePhases(true,true,true,true,true).active, 4);
+  assert.equal(routePhases(true,true,true,false,false,false).active, 3, 'an old harvest does not bypass animal care');
+});
+
+test('solar areas fit free ground or a real roof and move with their farm', () => {
+  const owner = farm();
+  const game = land([owner], [plot(owner)]);
+  const ground = { id: 'solar-ground', mount: 'ground', location: model.fromFarmMeters(owner, 25, 25), width: 10, depth: 6, count: 12 };
+  assert.equal(solarInstallationError(owner, game, ground), '');
+  assert.match(solarInstallationError(owner, game, { ...ground, count: 64 }), /Amplía el área/);
+  assert.match(solarInstallationError(owner, game, { ...ground, location: owner.center }), /construcción|lote/i);
+  const roof = { id: 'solar-roof', mount: 'roof', roof: 'house', location: owner.center, width: 6, depth: 4, count: 8 };
+  assert.equal(solarInstallationError(owner, game, roof), '');
+  owner.solarInstallations = [ground, roof];
+  assert.match(solarInstallationError(owner, game, { ...roof, id: 'duplicate-roof' }), /ya tiene paneles/);
+  const moved = model.transformFarmGeometry(owner, game.plots, [-76.52, 3.45], 30).farm;
+  assert.equal(moved.solarInstallations.length, 2);
+  assert.ok(Math.abs(moved.solarInstallations[0].location[0] - ground.location[0]) > .001);
 });
 
 test('stock and market follow one real batch per farm through a reload', () => {
@@ -468,10 +491,12 @@ test('stock and market follow one real batch per farm through a reload', () => {
   game.harvests.push(batch);
   assert.equal(harvestProgress(game,owner).completed,1);
   assert.equal(harvestProgress(game,other).completed,0);
+  game.guide = lessonSettings(game,owner,'animal-stock');
+  assert.equal(harvestProgress(game,owner).completed,2);
   game.guide = lessonSettings(game,owner,'stock/coffee');
   game.harvests.unshift({...batch, id:'other-batch'});
   const result = harvestProgress(game,owner);
-  assert.equal(result.completed,2);
+  assert.equal(result.completed,3);
   assert.equal(result.item.id,'coffee');
   game.guide = lessonSettings(game,owner,'market/coffee');
   batch.sold = true;
