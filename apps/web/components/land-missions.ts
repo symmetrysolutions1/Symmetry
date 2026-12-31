@@ -92,7 +92,7 @@ export const missionSteps = [
     { title: "Registra tu primera siembra", text: "Elige semilla, plántula o esqueje y confirma la siembra para iniciar su seguimiento." },
   ],
   [
-    { title: "Piensa en el agua y la energía", text: "Abre las mejoras de esta finca. Puedes elegir captación de lluvia o energía solar." },
+    { title: "Piensa en el agua y la energía", text: "Toca la casa en el mapa. En primer plano, abre Mejoras para comparar captación de lluvia y energía solar." },
     { title: "Instala tu mejora", text: "Selecciona captación de agua lluvia o paneles solares. La mejora y su costo simulado quedarán registrados." },
   ],
 ] as const;
@@ -101,7 +101,7 @@ export function missionStepProgress(land: Land, farm?: Farm, activity: GuideActi
   return missionProgress(land, farm).map((mission, index) => {
     const steps = missionSteps[index];
     let completed = mission.complete ? steps.length : 0;
-    if (mission.available) {
+    if (!mission.complete && mission.available) {
       if (index === 0 && activity === "farm-placement") completed = 1;
       if (index === 1) {
         if (land.plots.some(plot => plot.farmId === farm?.id && plot.prepared)) completed = 1;

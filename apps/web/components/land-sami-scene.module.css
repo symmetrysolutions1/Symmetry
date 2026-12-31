@@ -14,7 +14,7 @@
 .close { position: absolute; z-index: 3; top: max(16px, env(safe-area-inset-top, 0px)); right: 0; display: grid; width: 44px; height: 44px; padding: 0; place-items: center; border: 1px solid #75c2d4; border-radius: 50%; background: #081622; color: #e8faff; font-size: 26px !important; }
 .listen { min-height: 36px; margin: 0 0 12px; padding: 4px 0; border: 0; background: transparent; color: #80dfff; font-size: 12px !important; }
 .listen[aria-pressed="true"] { color: #b1e7b4; }
-.primary { display: block; box-sizing: border-box; width: 100%; min-height: 46px; padding: 10px; border: 1px solid #eaa574; border-radius: 10px; background: var(--orange, #ff8c69); color: #10171c; font-weight: 700 !important; }
+.primary { display: block; box-sizing: border-box; width: 100%; min-height: 46px; padding: 10px; border: 1px solid #eaa574; border-radius: 10px; background: var(--orange, #ff8c69); color: #10171c; font-weight: 400 !important; }
 .primary:disabled { cursor: default; opacity: .6; }
 .speech .voiceNotice { margin: 0 0 10px; color: #d6d7b5; font-size: 11px; }
 .dialog button:focus-visible { outline: 3px solid #c6f4ff; outline-offset: 3px; }
@@ -59,12 +59,12 @@
 @media (prefers-reduced-motion: reduce) { .character, .speech, .scene[data-speaking="true"] .character { animation: none; } }
 
 .scene .speaker { display: block; }
-.scene .speaker strong { display: block; font-size: clamp(28px, 4vw, 38px) !important; line-height: 1.08; white-space: nowrap; -webkit-text-stroke: .35px #fff; paint-order: stroke fill; }
+.scene .speaker strong { display: block; font-size: 24px !important; line-height: 1.08; white-space: nowrap; -webkit-text-stroke: 1px #fff; paint-order: stroke fill; }
 .scene .speaker span { display: block; margin-top: 3px; }
-.scene .speech h2 { color: #fff; text-shadow: 0 0 4px #ffffff99, 0 0 10px #ffffff55; }
+.scene .speech h2 { color: var(--orange, #ff4e20); text-shadow: none; }
 .dialog .listen { color: #80dfff !important; text-shadow: none !important; }
-.dialog .primary { color: #000 !important; }
-.portrait { display: block; width: 100%; height: 100%; overflow: hidden; filter: drop-shadow(0 8px 20px #02060966); }
+.dialog .primary { min-height: 22px; padding: 0 8px; line-height: 20px; color: #000 !important; background: #80dfff; border-color: #c6f4ff; }
+.portrait { position: absolute; bottom: 0; left: 10%; display: block; width: 80%; height: 80%; overflow: hidden; filter: drop-shadow(0 8px 20px #02060966); }
 .selectorStatus { display: block; margin-top: 5px; color: #a9dbea; font-size: 10px; letter-spacing: .04em; }
 .characterArrow { position: absolute; z-index: 5; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 72px; height: 80px; padding: 5px; border: 0; background: transparent; filter: drop-shadow(0 3px 6px #000b); pointer-events: auto; }
 .characterArrow svg { display: block; width: 100%; height: 100%; }
@@ -74,30 +74,94 @@
 .characterArrow:hover path { fill: #b4f3ff; }
 .speechHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .speechHeader .speaker { flex: 1; min-width: 0; }
-.routeProgress { flex: 0 1 110px; min-width: 84px; max-width: 35%; text-align: right; }
+.routeProgress { flex: 0 1 120px; min-width: 100px; max-width: 42%; text-align: right; }
+.progressHeading { display: flex; justify-content: flex-end; align-items: baseline; gap: 5px; }
+.progressHeading .activeStep { min-width: 0; }
+.progressHeading .progressCount { display: block; flex: none; margin: 0; color: #fff; font-size: 10px; font-weight: 400; line-height: 1.2; white-space: nowrap; }
 .activeStep { display: block; color: #d7edf4; font-size: 9px; font-weight: 600; line-height: 1.2; }
 .stepChain { display: flex; align-items: center; list-style: none; margin: 5px 0 0; padding: 0; }
 .stepChain li { position: relative; display: flex; flex: 1; justify-content: center; align-items: center; padding: 0; }
-.stepChain li:not(:last-child)::after { content: ""; position: absolute; z-index: 0; top: 50%; left: 50%; right: -50%; height: 1px; background: #37515e; }
-.stepChain li span { position: relative; z-index: 1; display: block; box-sizing: border-box; width: 6px; height: 6px; border: 1px solid #60818f; border-radius: 50%; background: #112532; }
-.stepChain li[data-state="done"] span { border-color: #85d5aa; background: #85d5aa; }
-.stepChain li[data-state="done"]::after { background: #79bea3; }
-.stepChain li[data-state="active"] span { border-color: #e8fcff; background: #9aefff; box-shadow: 0 0 6px #7ce5ff; animation: stepGlow 1.8s ease-in-out infinite; }
-.routeProgress .selectorStatus { margin-top: 4px; color: #a9dbea; font-size: 9px; line-height: 1.2; letter-spacing: 0; }
-@keyframes stepGlow { 50% { box-shadow: 0 0 9px #b2f1ff; } }
+.stepChain button { position: relative; z-index: 1; display: grid; place-items: center; box-sizing: border-box; width: 22px; min-width: 22px; min-height: 26px; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
+.stepChain button:disabled { cursor: default; }
+.stepChain button:enabled:hover { background: #80dfff24; }
+.stepChain button:focus-visible { outline: 2px solid #80dfff; outline-offset: -1px; }
+.stepChain li:not(:last-child)::after { content: ""; position: absolute; z-index: 0; top: 50%; left: 50%; right: -50%; height: 1px; background: #80dfff99; }
+.stepChain li span { position: relative; z-index: 1; display: block; box-sizing: border-box; width: 6px; height: 6px; border: 1px solid #80dfff; border-radius: 50%; background: #80dfff; }
+.stepChain li[data-state="done"] span { border-color: #80dfff; background: #80dfff; }
+.stepChain li[data-state="done"]::after { background: #80dfff99; }
+.stepChain li[data-state="active"] span { border-color: var(--orange, #ff4e20); background: var(--orange, #ff4e20); box-shadow: 0 0 6px #ff4e2099; animation: stepGlow 1.8s ease-in-out infinite; }
+.routeProgress .selectorStatus, .progressCount { display: block; margin-top: 2px; color: var(--orange, #ff4e20); font-size: 10px; font-weight: 700; line-height: 1.2; letter-spacing: 0; }
+@keyframes stepGlow { 50% { box-shadow: 0 0 9px #ff4e20cc; } }
 @media (prefers-reduced-motion: reduce) { .stepChain li[data-state="active"] span { animation: none; } }
 @media (max-width: 700px) and (orientation: portrait) {
-  .scene .speaker strong { font-size: clamp(24px, 7.5vw, 32px) !important; }
   .characterArrow { width: 58px; height: 68px; }
 }
 @media (max-height: 600px) and (orientation: portrait) {
-  .speech { max-height: calc(60dvh - 62px); }
+  .speech { max-height: calc(74dvh - 60px); }
   .character { height: 40dvh; }
   .scene .speaker span { display: none; }
   .selectorStatus { font-size: 9px; margin-top: 3px; }
 }
+.speech p { color: #fff; }
+.activeStep { color: var(--orange, #ff4e20); }
+.actionBar { position: relative; flex: none; box-sizing: border-box; width: 301px; max-width: 100%; height: 30px; margin: 0 auto; overflow: hidden; border-radius: 7px; }
+.actionBar .mainAction { position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 30px; min-height: 0; margin: 0; padding: 0 32px; overflow: hidden; border: 1px solid #c6f4ff; border-radius: 7px; background: #80dfff; color: #000; font: inherit; font-weight: 400 !important; line-height: normal; text-align: center; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.actionBar .navArrow { position: absolute; z-index: 1; top: 1px; bottom: 1px; display: grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; min-height: 0; margin: 0; padding: 5px; border: 0; border-radius: 0; background: transparent; color: #173c4c; cursor: pointer; }
+.arrowPrevious { left: 1px; }
+.arrowNext { right: 1px; }
+.navArrow svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.actionBar .mainAction:hover { background: #b4efff; }
+.actionBar[data-tone="orange"] .mainAction { background: var(--orange, #ff4e20); border-color: #ff9a73; color: #000; }
+.actionBar[data-tone="orange"] .mainAction:hover { background: #ff6940; }
+.actionBar .navArrow:hover { background: transparent; color: #081622; }
+.actionBar button:disabled { cursor: default; opacity: .4; }
+.actionBar button:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+.lessonHeading { display: flex; align-items: center; gap: 10px; margin: 6px 0 9px; }
+.lessonHeading h2 { flex: 1; min-width: 0; margin: 0 !important; }
+.lessonHeading .lessonModel { display: block; flex: none; box-sizing: border-box; width: 72px; height: 72px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: transparent; object-fit: contain; animation: messageAppear .25s ease-out both; }
+.lessonModel img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.lessonHeading button:hover { background: #80dfff12; }
+@media (max-width: 700px), (max-height: 540px) { .lessonHeading .lessonModel { width: 56px; height: 56px; } }
+@media (prefers-reduced-motion: reduce) { .lessonHeading .lessonModel { animation: none; } }
+@media (max-width: 700px) and (orientation: portrait) and (min-height: 601px) {
+  .speech { max-height: calc(64dvh - 84px); }
+}
 @media (max-height: 540px) and (orientation: landscape) {
-  .scene .speaker strong { font-size: 26px !important; }
   .scene .speaker span { display: none; }
   .characterArrow { width: 50px; height: 60px; }
+}
+.speechHeader { display: grid; gap: 4px; }
+.speechHeader .routeProgress { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-width: 0; max-width: none; }
+.progressHeading { justify-content: flex-start; align-items: baseline; gap: 4px; white-space: nowrap; }
+.progressHeading .activeStep { font-size: 9px; white-space: nowrap; }
+.progressHeading .progressCount::before { content: "· "; }
+.routeProgress .stepChain { flex: none; margin: 0; }
+.routeProgress .stepChain li { flex: none; width: 22px; }
+.speech .lessonHeading { gap: 8px; margin: 5px 0 7px; }
+.speech .lessonHeading .lessonModel { width: 44px; height: 44px; }
+.speech p { margin-bottom: 8px; line-height: 1.4; }
+.speechHeader { display: flex; align-items: flex-start; gap: 6px; }
+.speechHeader .routeProgress { display: grid; justify-content: end; gap: 0; flex: none; width: auto; max-width: none; text-align: right; }
+.progressHeading { justify-content: flex-end; gap: 3px; }
+.progressHeading .activeStep { color: #80dfff; font-size: 8px; }
+.progressHeading .progressCount { padding: 2px 5px; border-radius: 8px; background: #153a46; color: #ff682f; text-shadow: 0 0 4px #ff4e20a8, 0 0 8px #ff4e205e; font-size: 9px; line-height: 1; }
+.progressHeading .progressCount::before { content: none; }
+.routeProgress .stepChain { justify-content: flex-end; }
+.scene .speech h2 { color: #80dfff; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-weight: 700; }
+
+.facts { display: grid; margin: 0 0 6px; padding: 4px 9px; border-radius: 9px; color: #94e2ff; background: #123044; font: 500 12px/1.45 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.facts div { display: flex; justify-content: space-between; gap: 6px; }
+.facts dd { margin: 0; color: white; font-weight: 650; text-align: right; }
+@media (max-width: 700px) and (orientation: portrait) {
+  .scene { display: grid; grid-template-columns: 1fr; grid-template-rows: auto minmax(0,1fr); gap: 2px; box-sizing: border-box; padding: max(54px, env(safe-area-inset-top, 0px)) 12px 0; }
+  .scene .speech { position: relative; inset: auto; grid-row: 1; max-height: calc(100dvh - 130px); margin: 0; padding: 10px; }
+  .scene .character { position: relative; grid-row: 2; min-height: 0; height: 100%; width: 100%; }
+  .character .portrait { left: 4%; width: 92%; height: min(100%, 52dvh); }
+  .characterArrow { top: auto; bottom: min(50%, 26dvh); transform: translateY(50%); }
+  .speech .lessonHeading { margin: 1px 0 3px; }
+  .speech .lessonHeading h2 { margin: 0; }
+}
+@media (max-height: 560px) {
+  .facts { font-size: 11px; line-height: 1.3; }
+  .speech .lessonHeading .lessonModel { width: 38px; height: 38px; }
 }

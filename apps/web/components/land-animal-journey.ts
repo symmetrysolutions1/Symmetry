@@ -19,10 +19,10 @@ export function animalJourney(land: Land, farm: Farm) {
   const build = next && livestock.find(item => item.id === next.species);
   const action = !next ? "Ver mi finca" : phase === "build" ? `Construir ${build?.structure.toLowerCase()}`
     : phase === "feed" ? "Cuidar y alimentar" : next.instruction;
-  const message = !next ? "Ya registraste tu primera ordeñada, res, huevos, pollo y cerdo. Seguiremos aprendiendo a cuidar los animales y a registrar sus recursos. Estas actividades son simuladas; no equivalen a una huella climática medida."
+  const message = !next ? "Ya registraste los cinco productos. Sigue con Mejoras para cuidar el agua y la energía de tu finca."
     : phase === "build" ? `Empecemos con ${next.label.toLowerCase()}. Ubica ${build?.structure.toLowerCase()} dentro de tu finca, en un espacio libre del lote y de la casa.`
-      : phase === "feed" ? "Antes de producir, revisemos el cuidado de los animales. Abriremos su granja en primer plano: pulsa Dar alimento. Después volveremos a este paso."
-        : `Abriremos su granja en primer plano. Pulsa ${next.instruction} para registrar esta actividad simulada. Se completa con esa acción, no solo al visitar el corral.`;
+      : phase === "feed" ? "Toca la granja señalada en el mapa. En primer plano, pulsa Dar alimento antes de producir."
+        : `Toca la granja en el mapa y pulsa ${next.instruction} para registrar la actividad simulada.`;
   return { products, completed, next, structure, phase, action, message,
     title: phase === "build" ? "Dales un hogar a tus animales" : phase === "feed" ? "Primero, su cuidado" : next?.title ?? "¡Tu finca cobra vida!",
     checkpoint: `animals/${farm.id}/${next?.id ?? "complete"}/${phase}`,

@@ -1,5 +1,7 @@
 import { useState, type Ref } from "react";
 import { area, cropGrowth, fertilizers, type Farm, type Planting, type Plot } from "./land-model";
+import type { GuideCharacter } from "./land-guide-characters";
+import { GuidePortrait } from "./land-guide-portrait";
 import styles from "./land-plot-status.module.css";
 
 const number = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
@@ -39,7 +41,8 @@ function days(value: number) {
   return number.format(value) + (value === 1 ? " día" : " días");
 }
 
-export function PlotStatus({ dialogRef, farm, plot, onSaveSize }: {
+export function PlotStatus({ dialogRef, farm, plot, onSaveSize, guide, onFinish }: {
+  guide?: GuideCharacter; onFinish?: () => void;
   dialogRef: Ref<HTMLDialogElement>;
   farm: Farm;
   plot: Plot;
@@ -58,7 +61,7 @@ export function PlotStatus({ dialogRef, farm, plot, onSaveSize }: {
   const state = plot.harvested ? "Cosechado" : !crop ? (plot.prepared ? "Listo para sembrar" : "Sin preparar")
     : !harvest ? "Siembra registrada" : growth.ready ? "Cosecha estimada alcanzada"
     : growth.days === 0 ? "Recién sembrado" : growth.fraction >= .78 ? "Fructificación estimada" : "En crecimiento";
-  return <dialog ref={dialogRef} className={styles.card} aria-labelledby="plot-status-title" onClose={() => setEditing(false)}>
+  return <dialog ref={dialogRef} className={styles.card} aria-labelledby="plot-status-title" onClose={() => { setEditing(false); onFinish?.(); }}>
     <header>
       <div>
         <small>{farm.name} · {plot.name}</small>
@@ -67,6 +70,8 @@ export function PlotStatus({ dialogRef, farm, plot, onSaveSize }: {
       <form method="dialog"><button aria-label="Cerrar estado" type="submit">×</button></form>
     </header>
     <div className={styles.body}>
+      {guide && <div className={styles.coach}><GuidePortrait character={guide} gesture="celebrate" />
+        <span><strong>{guide.name}</strong> Aquí verás la edad y la cosecha estimada. Cierra con la × para terminar.</span></div>}
       <section className={styles.summary}>
         <strong>{state}</strong>
         <span>{number.format(area(farm, plot.points))} m²</span>
@@ -81,8 +86,8 @@ export function PlotStatus({ dialogRef, farm, plot, onSaveSize }: {
         <dl>
           <div><dt>Método</dt><dd>{planting?.method || "Sin registrar"}</dd></div>
           <div><dt>Fecha de siembra</dt><dd>{dated ? date.format(planted) : "Sin registrar"}</dd></div>
-          <div><dt>{measure?.name ?? "Tamaño"} al sembrar</dt>
-            <dd>{measure && planting?.initialSizeMm ? number.format(planting.initialSizeMm / measure.mm) + " " + measure.unit : "Sin registrar"}</dd></div>
+          {!editing && <div><dt>{measure?.name ?? "Tamaño"} al sembrar</dt>
+            <dd>{measure && planting?.initialSizeMm ? number.format(planting.initialSizeMm / measure.mm) + " " + measure.unit : "Sin registrar"}</dd></div>}
           <div><dt>Fertilizante</dt><dd>{fertilizer?.name ?? "Sin registrar"}</dd></div>
         </dl>
         {fertilizer && <p>{fertilizer.use}</p>}
@@ -100,7 +105,7 @@ export function PlotStatus({ dialogRef, farm, plot, onSaveSize }: {
           </>}
         </dl>
         <p>{!cycle ? "Este cultivo aún no tiene un ciclo definido." : !dated ? "Falta la fecha de siembra para calcular el avance."
-          : "El juego estima el avance por tiempo transcurrido. La cosecha real depende del método, la variedad, el clima y el manejo."}</p>
+          : "El avance se estima por tiempo. El clima, la variedad y el manejo pueden cambiar la fecha."}</p>
       </> : <p>{plot.prepared ? "Elige Iniciar siembra para registrar el próximo cultivo." : "Este lote aún no tiene una siembra activa."}</p>}
     </div>
   </dialog>;

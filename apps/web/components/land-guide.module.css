@@ -13,7 +13,7 @@
   z-index: 97;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 164px;
-  grid-template-rows: auto minmax(0, auto);
+  grid-template-rows: auto minmax(0, 1fr);
   box-sizing: border-box;
   width: min(680px, calc(100% - 124px));
   max-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--guide-top) - 48px);
@@ -46,7 +46,7 @@
 .locate { grid-column: 1 / -1; justify-self: start; min-height: 32px; border: 0; background: transparent; color: #70ddff; padding: 4px 0; font-size: 11px; }
 .footer { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 10px; border-left: 1px solid #365966; background: #091725; }
 .primary, .secondary { display: block; box-sizing: border-box; width: 100%; min-height: 44px; padding: 9px; border-radius: 10px; }
-.primary { border: 1px solid #efb07e; background: #d77139; color: #fff; font-weight: 750 !important; }
+.primary { border: 1px solid #efb07e; background: #d77139; color: #fff; font-weight: 400 !important; }
 .primary:hover { background: #bc5c2c; }
 .secondary { margin-top: 6px; border: 1px solid #5f8b9c; background: transparent; color: #c9eaf4; }
 .card button:disabled, .launcher button:disabled { cursor: default; opacity: .65; }
@@ -98,7 +98,7 @@
   .footer { padding: 8px 10px; }
 }
 @media (max-width: 440px) {
-  .card { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, auto) auto; }
+  .card { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
   .footer { grid-column: 1; grid-row: 3; border-left: 0; border-top: 1px solid #365966; }
   .stepNavigation { display: flex; justify-content: space-between; }
 }
@@ -131,3 +131,136 @@
   .missionNav button > span, .missionNav button > small { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .missionNav button { transition: none; } }
+
+.header small { display: flex; align-items: center; gap: 5px; }
+.header small svg { width: 14px; height: 14px; flex: none; }
+.header small, .header strong, .body h2, .task > small, .impact h3, .pending strong, .error { color: var(--orange, #ff4e20); }
+.body p, .body .note, .pending, .impact dl, .impact dd { color: #fff; }
+.progress, .launcher small { background: #ff4e2024; color: var(--orange, #ff4e20); border: 1px solid #ff4e2040; }
+.launcher svg { color: var(--orange, #ff4e20); flex: none; }
+.header button, .locate, .secondary, .stepNavigation button { color: #80dfff; }
+.primary { background: #80dfff; color: #06202b; border-color: #c6f4ff; }
+.primary:hover { background: #b4efff; }
+.inlineChain { display: flex; align-items: center; gap: 10px; margin: 2px 0 8px; }
+.inlineChain ol { flex: 1; min-width: 0; margin: 0; }
+.inlineChain > span, .missionNav small, .missionNav button > span { color: var(--orange, #ff4e20); font-weight: 700; }
+.missionNav button[data-complete="true"] { background-image: linear-gradient(#ff4e2026,#ff4e2026); border-color: #ff4e2050; color: #80dfff; }
+.missionNav strong { color: #80dfff; }
+.launcher button { justify-content: flex-start; gap: 4px; border-color: var(--orange, #ff4e20); }
+.launcher svg { width: 13.3333px; height: 13.3333px; }
+.launcher .launcherLabel { color: #80dfff; font: 700 12px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: normal; word-spacing: normal; white-space: nowrap; }
+.launcher small { margin-left: 4px; border-color: var(--orange, #ff4e20); }
+.launcher small, .progress { color: #fff; }
+.launcher small { background: #2b5464; border: 0; color: var(--orange, #ff4e20); text-shadow: 0 0 4px #ff4e2099, 0 0 8px #ff4e2055; white-space: nowrap; }
+.card .footer .primary { min-height: 22px; padding: 0 8px; color: #000; line-height: 20px; }
+.task { grid-template-columns: minmax(0, 1fr) 64px; }
+.task p { grid-column: 1 / -1; }
+.task img { display: block; width: 64px; height: 64px; grid-row: 1 / 3; }
+.inlineChain button { width: 22px; min-width: 18px; }
+@media (max-width: 620px) and (max-height: 740px) and (orientation: portrait) { .card { width: calc(100% - 24px); } }
+@media (max-height: 540px) and (orientation: landscape) { .task img { width: 48px; height: 48px; } }
+
+.card { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+.body { grid-column: 1 / -1; }
+.footer { grid-column: 1 / -1; grid-row: 3; align-items: center; padding: 8px 10px; border-left: 0; border-top: 1px solid #365966; }
+.header .progress { display: inline-block; }
+.header ol { justify-content: flex-start; margin: 0; }
+.header ol button { width: 22px; height: 22px; min-height: 22px; border: 0; background: transparent; }
+.header ol li { flex: none; }
+.header small, .task > small { color: #80dfff; }
+.header small svg { color: var(--orange, #ff4e20); }
+.header strong { color: #fff; font-size: 18px; }
+.header .progress { background: #2b5464; border: 0; color: var(--orange, #ff4e20); }
+
+/* The launcher shares one centre line, including the text's line box. */
+.launcher button { align-items: center; gap: 6px; }
+.launcher svg { display: block; align-self: center; }
+.launcher .launcherLabel, .launcher small { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 24px; align-self: center; line-height: 1; margin-top: 0; margin-bottom: 0; }
+.launcher .launcherLabel { padding: 0; }
+.launcher small { margin-left: 0; padding: 0 7px; }
+.launcher small, .header .progress, .pageProgress {
+  background: #153a46; border: 0; color: #ff682f;
+  text-shadow: 0 0 4px #ff4e20a8, 0 0 8px #ff4e205e;
+}
+.header .progress { padding: 2px 6px; font: 700 10px/1.25 system-ui, sans-serif; }
+
+.routeCard { height: auto; max-height: min(360px, calc(100dvh - env(safe-area-inset-top, 0px) - var(--guide-top) - 48px)); grid-template-rows: auto auto auto; }
+.routeCard .header small { font: 400 10px/1.15 system-ui, sans-serif; letter-spacing: 0; white-space: nowrap; }
+.routeCard .header strong { line-height: 1.15; }
+.routeCard .routeBody { position: relative; display: flex; flex-direction: column; gap: 8px; overflow: clip; padding: 8px 10px; }
+.routeLessonHeading { display: grid; grid-template-columns: minmax(0, 1fr) 56px; gap: 8px; align-items: center; flex: none; }
+.routeLessonHeading > div { min-width: 0; }
+.routeLessonHeading small { display: flex; align-items: center; justify-content: space-between; gap: 5px; color: #80dfff; font-size: 9px; line-height: 1.3; }
+.routeLessonHeading h2 { margin: 4px 0 0; color: var(--orange, #ff4e20); font-size: 17px; line-height: 1.25; overflow-wrap: anywhere; }
+.routeLessonHeading img { display: block; width: 56px; height: 56px; object-fit: contain; }
+.routeBody .routeCopy { flex: none; margin: 0; color: #fff; font-size: 12px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+.routeBody .measureCopy { position: absolute; top: 0; left: 10px; right: 10px; visibility: hidden; pointer-events: none; }
+.pageProgress { flex: none; padding: 2px 5px; border-radius: 7px; font-size: 9px; white-space: nowrap; }
+.cardSecondary { padding: 3px 0 0; border: 0; background: transparent; color: #80dfff; font-size: 10px !important; }
+.routeCard .footer > p { margin: 0 0 4px; font-size: 10px; line-height: 1.3; }
+@media (max-width: 620px) {
+  .routeLessonHeading { grid-template-columns: minmax(0, 1fr) 48px; }
+  .routeLessonHeading img { width: 48px; height: 48px; }
+  .routeLessonHeading h2 { font-size: 16px; }
+  .routeBody .routeCopy { font-size: 11px; }
+}
+@media (max-width: 620px) and (max-height: 740px) and (orientation: portrait) {
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .routeCard { --guide-top: 76px; top: calc(env(safe-area-inset-top, 0px) + var(--guide-top)); bottom: auto; height: auto; max-height: min(320px, calc(100dvh - var(--guide-top) - var(--land-bottom-reserve, 48px))); }
+  .routeCard .header { padding: 5px 8px; }
+  .routeCard .header strong { font-size: 16px; }
+  .routeCard .routeBody { padding-top: 6px; padding-bottom: 6px; gap: 6px; }
+  .routeLessonHeading { grid-template-columns: minmax(0, 1fr) 40px; }
+  .routeLessonHeading img { width: 40px; height: 40px; }
+  .routeLessonHeading h2 { font-size: 14px; }
+  .routeCard .footer { padding: 6px 10px; }
+}
+.routeLessonHeading small:empty { display: none; }
+.routeLessonHeading small[data-empty-label="true"] { justify-content: flex-end; }
+.routeLessonHeading small:empty + h2 { margin-top: 0; }
+
+.routeLessonHeading[data-companion="true"] { grid-template-columns: 58px minmax(0,1fr) 44px; gap: 6px; }
+.cardPortrait { display: block; width: 58px; height: 58px; }
+.routeLessonHeading[data-companion="true"] img { width: 44px; height: 44px; }
+.factBox { flex: none; }
+.factBox dl { margin: 0; }
+.routeCard .tip { position: absolute; z-index: 2; top: 5px; right: 5px; left: 5px; max-width: 360px; margin-left: auto; padding: 8px 12px; border-radius: 12px; background: #fff3b5; color: #111; font: 500 12px/1.35 system-ui,sans-serif; box-shadow: 0 6px 16px #0006; }
+.tip button { padding: 3px 6px; border-radius: 6px; background: #ffdf75; border: 0; color: #111; font: inherit; cursor: pointer; }
+.tip button:first-child { float: right; font-size: 18px; line-height: 1; }
+.tip dl { background: #0000000b; margin: 6px 0; color: #111; padding: 3px 6px; }
+.tip dd { color: #111; }
+.tip p { color: #111; margin: 4px 0; }
+@media (max-height: 620px) {
+  .routeCard { --guide-top: min(144px, 26dvh); }
+  .routeCard .tip, .tip dl { font-size: 11px; line-height: 1.25; }
+  .routeCard .routeBody { gap: 5px; padding-block: 5px; }
+  .routeCard .header { gap: 5px; padding-block: 5px; }
+  .routeCard .footer { padding-block: 6px; }
+}
+@media (max-height: 420px) {
+  .routeCard { --guide-top: 64px; }
+  .routeCard .header { padding-block: 2px; }
+  .routeCard .routeBody { padding-block: 3px; gap: 3px; }
+  .routeLessonHeading[data-companion="true"] { grid-template-columns: 36px minmax(0,1fr) 36px; }
+  .routeLessonHeading[data-companion="true"] img, .cardPortrait { width: 36px; height: 36px; }
+  .routeCard .tip { max-width: none; }
+}
+
+.routeCard:has(.tip) { overflow: visible; }
+.routeCard .tip { outline: 1px solid #d9b560; }
+.routeCard .tip button:first-child { font-size: 18px; }
+
+.routeCard:has(.tip) .header { border-radius: 15px 15px 0 0; }
+.routeCard:has(.tip) .footer { border-radius: 0 0 15px 15px; }
+
+@media (max-width: 500px) {
+  .missionNav { left: 12px; transform: none; width: calc(100% - 104px); }
+  .missionNav button { padding: 0 1px; }
+  .missionNav strong { font-size: clamp(8px, 2.6vw, 10px); }
+}
+@media (max-width: 360px) {
+  .routeCard .header { gap: 4px; padding-inline: 8px; }
+  .routeCard .header > button { width: 29px; height: 29px; }
+  .routeCard .header small { gap: 3px; }
+}

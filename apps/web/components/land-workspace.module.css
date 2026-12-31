@@ -10,11 +10,12 @@
 .mapFocusBar { position: absolute; z-index: 99; bottom: calc(var(--land-bottom-reserve) + 8px); left: 50%; display: grid; gap: 5px; width: min(208px, calc(100% - 166px)); box-sizing: border-box; padding: 8px; transform: translateX(-50%); border: 1px solid #8deaff; border-radius: 10px; background: #111d23ed; box-shadow: 0 7px 20px #000a; color: #dff7fa; text-align: center; pointer-events: auto; }
 .mapFocusBar strong { font: 700 10px/1.25 var(--telemetry, monospace); letter-spacing: .04em; }
 .mapFocusBar button { padding: 5px 6px; border: 1px solid #f5f3ed99; border-radius: 6px; background: #ffffffcc; color: #111d23; font: 700 9px/1.2 var(--telemetry, monospace); cursor: pointer; }
-.farmQuickSelect { position: absolute; z-index: 94; top: calc(env(safe-area-inset-top, 0px) + 150px); right: max(8px, env(safe-area-inset-right, 0px)); display: flex; align-items: center; gap: 5px; max-width: min(190px, 48vw); padding: 3px 5px; border: 1px solid #6cc9dd; border-radius: 4px; background: #0c1e27; color: #8deaff; font: 700 8px/1.2 var(--telemetry, monospace); }
+.farmQuickSelect { position: absolute; z-index: 94; top: calc(env(safe-area-inset-top, 0px) + 150px); right: max(8px, env(safe-area-inset-right, 0px)); display: flex; align-items: center; gap: 5px; max-width: min(190px, 48vw); padding: 3px 5px; border: 1px solid #6cc9dd; border-radius: 4px; background: #0c1e27; color: var(--orange, #ff4e20); font: 700 10px/1.2 var(--telemetry, monospace); }
 .farmSelectButton { display: flex; align-items: center; justify-content: space-between; gap: 7px; min-width: 0; max-width: 132px; padding: 3px 5px; border: 1px solid #41545a; border-radius: 3px; background: #11181c; color: var(--orange, #ff8c69); font: inherit; cursor: pointer; }
 .farmSelectButton:focus-visible, .farmSelectList button:focus-visible { outline: 2px solid #d3f7ff; outline-offset: 2px; }
 .farmSelectList { position: absolute; top: calc(100% + 4px); right: 0; display: grid; gap: 2px; min-width: 145px; max-height: min(40dvh, 300px); overflow-y: auto; padding: 4px; border: 1px solid #6cc9dd; border-radius: 6px; background: #111b21f5; box-shadow: 0 7px 18px #000a; }
-.farmSelectList button { width: 100%; padding: 7px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--orange, #ff8c69); font: 700 9px/1.2 var(--telemetry, monospace); text-align: left; cursor: pointer; }
+.farmSelectList button { width: 100%; padding: 7px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--orange, #ff4e20); font: 700 10px/1.2 var(--telemetry, monospace); text-align: left; cursor: pointer; }
+.farmQuickSelect .farmSelectButton { color: var(--orange, #ff4e20); font: inherit; }
 .farmSelectList button:hover, .farmSelectList button[aria-current="true"] { background: #29424a; color: #fff; }
 .farmResetButton { color: #ff9b9b; }
 .farmQuickSelect > span { color: #f2eee3; }
@@ -187,6 +188,13 @@
 .landMenuHeading > div > strong { color: #eefaff; font: 600 15px/1 var(--sans,Arial); letter-spacing: -.025em; }
 .landMenuHeading > span { display: inline-flex; align-items: center; gap: 5px; padding: 5px 7px; border: 1px solid #8deaff26; border-radius: 20px; color: #b1d5d9; font: 600 6px var(--mono,monospace); letter-spacing: .07em; white-space: nowrap; }
 .landMenuHeading > span > i { width: 5px; height: 5px; border-radius: 50%; background: #9bd98e; box-shadow: 0 0 7px #9bd98e; }
+.landMenuHeading { align-self: stretch; box-sizing: border-box; width: 100%; align-items: center; padding-left: 0; text-align: left; }
+.landMenuHeading > div { min-width: 0; flex: 1; }
+.menuMapStatus { display: flex; align-items: center; gap: 5px; margin-top: 5px; color: #b1d5d9; font: 600 7px var(--mono,monospace); }
+.menuMapStatus i { width: 5px; height: 5px; border-radius: 50%; background: #9bd98e; }
+.landMenuHeading .menuGuide { display: grid; flex: none; place-items: center; width: 48px; min-height: 48px; padding: 0; border: 0; border-radius: 0; background: transparent; cursor: pointer; }
+.menuGuide svg { display: block; width: 48px; height: 48px; }
+.menuGuide:focus-visible { outline: 2px solid #80dfff; outline-offset: 3px; }
 
 .submenu.submenu button {
   display: flex;
@@ -515,5 +523,32 @@
 .mapActionCard[data-action="plant"] .optionButtons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
 .mapActionCard[data-action="plant"] .optionButtons button { min-width: 0; min-height: 32px; padding: 5px 3px; }
 
-.mapActionCard[data-action=plant] > p { color: #d4e6ee; }
+.mapActionCard[data-action] > p, .dialog:has(.plantCoach) > p { color: #e7f4fa; }
 .walkthroughBadge { position: absolute; z-index: 94; top: 66px; right: 14px; padding: 4px 7px; border: 1px solid #376478; border-radius: 5px; background: #081622ef; color: #b9dce7; font: 600 8px/1.3 system-ui, sans-serif; pointer-events: none; }
+
+.mapCoach, .plantCoach { display: flex; align-items: center; gap: 7px; color: white; font: 500 12px/1.3 system-ui,sans-serif; }
+.mapCoach { position: absolute; z-index: 101; top: 83px; left: 50%; transform: translateX(-50%); box-sizing: border-box; width: min(338px, calc(100% - 24px)); padding: 5px 10px 5px 2px; border: 1px solid #4895ae; border-radius: 15px; background: #081622; box-shadow: 0 4px 12px #0005; pointer-events: none; }
+.mapCoach svg, .plantCoach svg { flex: none; width: 64px; height: 64px; }
+.mapCoach strong, .plantCoach strong { display: block; color: var(--orange,#ff4e20); }
+.mapCoach button { pointer-events: auto; margin: 4px 6px 0 0; padding: 5px 10px; border: 0; border-radius: 6px; background: #80dfff; color: black; font: inherit; cursor: pointer; }
+.mapCoach button + button { color: #80dfff; background: #214b5b; }
+.mapFocusActions button[data-coached="true"] { outline: 1px solid #80dfff; color: white; background: #214b5b; box-shadow: 0 0 10px #75dbff66; }
+.mapActionCard[data-action="plant"] { top: 80px; max-height: calc(100dvh - 90px - var(--land-bottom-reserve, 40px)); }
+.mapActionCard[data-action="plant"] > button:enabled { background: var(--orange,#ff4e20); color: #10171c; justify-content: center; }
+@media (max-height: 620px) {
+  .mapActionCard[data-action="plant"] { top: 72px; gap: 4px; padding: 7px; max-height: calc(100dvh - 84px); }
+  .mapActionCard[data-action="plant"] .optionButtons button { min-height: 27px; padding: 3px 2px; }
+  .mapActionCard[data-action="plant"] dl { margin: 0; }
+  .plantCoach svg { width: 46px; height: 46px; }
+  .mapCoach, .plantCoach { font-size: 11px; }
+}
+@media (max-width: 620px) and (max-height: 580px) {
+  .mapCoach[data-focus="true"] { top: 76px; left: auto; right: 8px; transform: none; width: calc(100% - 156px); font-size: 11px; }
+  .mapCoach[data-focus="true"] svg { width: 44px; height: 48px; }
+}
+
+.mapActionCard[data-action="harvest"], .mapActionCard[data-action="upgrades"] { top: 82px; max-height: calc(100dvh - 126px); }
+.dialog:has(.plantCoach) { gap: 8px; padding: 12px; background: #081622; font: 500 12px/1.35 system-ui,sans-serif; }
+.dialog:has(.plantCoach) dl { margin: 0; }
+.dialog:has(.plantCoach) > button { background: #80dfff; color: #07101a; border: 0; border-radius: 7px; padding: 8px; }
+.dialog:has(.plantCoach) > button:last-child { background: var(--orange,#ff4e20); color: #10171c; }

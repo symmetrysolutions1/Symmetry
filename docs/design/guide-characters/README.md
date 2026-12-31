@@ -1,5 +1,7 @@
 # Guías seleccionables de Symmetry Land
 
+La actualización de **Mi ruta**, sus fases y las nuevas versiones animadas de los cuatro acompañantes están documentadas en [phased-route.md](phased-route.md). Las láminas y verificaciones de esta página describen la entrega anterior y se conservan como referencia.
+
 Orden aprobado: Don Isidro, Don Aurelio, Don Benicio, Don Elías y Don Jacinto.
 
 Se generaron cinco láminas transparentes con la herramienta integrada image_gen. Se convirtieron a WebP sin recortar ni retocar las ilustraciones. Cada archivo mide 1254 × 1254 píxeles y contiene cuatro poses en cuadrantes iguales: bienvenida, explicación, siembra y celebración. El visor muestra un único cuadrante mediante un viewBox SVG y un clipPath; no incorpora otro canvas ni bucle de renderizado.

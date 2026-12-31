@@ -22,7 +22,79 @@ const { animalJourney, completeAnimalProduction } = load('land-animal-journey', 
 const { walkthroughStorage, landStorageKey, previewStorageKey } = load('land-storage');
 const { initialBuildPoint } = load('land-build-placement', { './land-model': model });
 const { missionGuideChain, animalGuideChain } = load('land-guide-progress', { './land-missions': { missionSteps } });
+const { welcomeRoute, plantingRoute, welcomeChain, welcomeMessage, welcomeFacts, lessonPlot, lessonSettings } = load('land-welcome', { './land-model': model, './land-missions': { missionProgress } });
+const { guideTextPages } = load('land-guide-pages');
 const time = '2026-12-29T12:00:00.000Z';
+
+test('route pages preserve the full lesson and fit each measured text area', () => {
+  const text = 'Café está en Lote 1: 400 m². Tiempo agrícola aproximado: 24–36 meses. En Ver estado encontrarás el método, la fecha, la edad y el avance de tu planta.\n\nRegistra allí sus medidas y cuidados. No necesitas esperar la cosecha para continuar.';
+  const fits = value => value.split('\n').reduce((lines, paragraph) => lines + Math.max(1, Math.ceil(paragraph.length / 32)), 0) <= 3;
+  const pages = guideTextPages(text, fits);
+  assert.ok(pages.length > 1);
+  assert.ok(pages.every(fits), 'each page fits without hiding any part of the lesson');
+  assert.equal(pages.join(' ').replace(/\s+/g, ' '), text.replace(/\s+/g, ' '));
+});
+
+test('route pagination retains short paragraphs and makes progress in a tiny text budget', () => {
+  const text = 'Leche registrada.\n\nRes pendiente.';
+  assert.deepEqual(guideTextPages(text, () => true), [text]);
+  assert.deepEqual(guideTextPages('Semilla plántula esqueje', () => false), ['Semilla', 'plántula', 'esqueje']);
+  assert.deepEqual(guideTextPages('', () => false), ['']);
+});
+
+test('phased welcome separates explicit guide choice, real actions, lessons and its finish', () => {
+  const game = land();
+  assert.equal(welcomeRoute(game).steps[welcomeRoute(game).active].id, 'guide');
+  game.guide = { characterId: 'aurelio' };
+  assert.equal(welcomeRoute(game).active, 0, 'browsing is not confirming');
+  game.guide = { ...game.guide, characterConfirmed: true, samiSeen: true, welcomeLessons: {} };
+  assert.equal(welcomeRoute(game).steps[welcomeRoute(game).active].id, 'farm-place');
+  const owner = farm(); game.farms.push(owner);
+  assert.equal(welcomeRoute(game, owner).steps[welcomeRoute(game, owner).active].id, 'farm-home');
+  assert.match(welcomeFacts(welcomeRoute(game, owner).steps[2], game, owner)[2][1], /10[.,]000 m²/);
+  for (const id of ['farm-home', 'farm-silo']) game.guide = { ...game.guide, ...lessonSettings(game, owner, id) };
+  game.plots.push(plot(owner));
+  for (const id of ['lot-purpose', 'lot-expand']) game.guide = { ...game.guide, ...lessonSettings(game, owner, id) };
+  assert.equal(welcomeRoute(game, owner).steps.length, 7);
+  assert.equal(welcomeRoute(game, owner).complete, true, 'welcome ends with an empty lot and leaves free exploration');
+  assert.equal(game.plots[0].crop, undefined);
+  assert.equal(plantingRoute(game, owner).complete, false);
+  for (const id of ['sowing-started', 'plant-method', 'plant-growth']) game.guide = { ...game.guide, ...lessonSettings(game, owner, id) };
+  assert.equal(plantingRoute(game, owner).steps[plantingRoute(game, owner).active].id, 'plant-register');
+  game.plots[0].crop = 'Café';
+  assert.equal(plantingRoute(game, owner).complete, false, 'planting still needs the final explanation');
+  game.guide = { ...game.guide, ...lessonSettings(game, owner, 'plant-status') };
+  game.guide = { ...game.guide, ...lessonSettings(game, owner, 'welcome-close') };
+  assert.equal(plantingRoute(game, owner).complete, true);
+  assert.equal(plantingRoute(game, owner).steps.length, 5);
+  assert.equal(missionProgress(game, owner)[2].complete, false, 'welcome ends before resources or animals');
+});
+
+test('welcome review is read-only, unlocks past phases and keeps farm-specific lessons', () => {
+  const owner = farm(), other = farm('other'), game = land([owner, other]);
+  game.guide = { characterConfirmed: true, welcomeLessons: { [owner.id]: ['farm-home', 'farm-silo'] } };
+  const before = JSON.stringify(game), route = welcomeRoute(game, owner);
+  const chain = welcomeChain(route, 2);
+  assert.equal(chain.steps[0].complete, true);
+  assert.equal(chain.steps[2].complete, true);
+  assert.ok(chain.steps.every(step => step.available));
+  assert.equal(welcomeRoute(game, other).steps[2].complete, false);
+  welcomeMessage(route.steps[3], game, owner);
+  assert.equal(JSON.stringify(game), before);
+});
+
+test('legacy completed welcome survives adding a new chapter marker and serialization', () => {
+  const owner = farm(), game = land([owner], [plot(owner, 'Café')]);
+  game.guide = { samiSeen: true, characterId: 'jacinto' };
+  assert.equal(welcomeRoute(game, owner).complete, true);
+  assert.equal(plantingRoute(game, owner).complete, true);
+  game.guide = { ...game.guide, ...lessonSettings(game, owner, 'animals-started') };
+  const saved = JSON.parse(JSON.stringify(game));
+  assert.equal(welcomeRoute(saved, saved.farms[0]).complete, true);
+  assert.equal(plantingRoute(saved, saved.farms[0]).complete, true);
+  assert.equal(saved.guide.characterId, 'jacinto');
+  assert.ok(saved.guide.welcomeLessons[owner.id].includes('animals-started'));
+});
 function farm(id = 'nine', improvements = []) {
   return { id, name: id === 'nine' ? 'Finca 09' : 'Finca 01', center: [-76.53, 3.44], width: 100, depth: 100, improvements,
     structures: [{ kind: 'cattle', location: [-76.53, 3.44] }] };
@@ -333,4 +405,86 @@ test('impact shows current areas and installed practices without manufacturing c
   assert.equal('co2' in impact, false);
   const empty = land([owner]);
   assert.equal(learningImpact(empty, owner).plantedArea, 0);
+});
+
+test('guided lot editing uses real dimensions and keeps the current step until saved', () => {
+  const owner = farm(), lot = plot(owner), game = land([owner], [lot]);
+  game.guide = { characterConfirmed: true, welcomeLessons: { [owner.id]: ['farm-home','farm-silo'] } };
+  const route = welcomeRoute(game, owner), step = route.steps[route.active];
+  assert.equal(step.action, 'resize-plot');
+  assert.deepEqual(welcomeFacts(step, game, owner), [['Lote','Lote 01'],['Dimensiones','20 × 20 m'],['Área','400 m²']]);
+  const draft = [...lot.points];
+  draft[2] = model.fromFarmMeters(owner, 15, 10);
+  assert.equal(welcomeRoute(game, owner).active, route.active);
+  assert.equal(welcomeFacts(step, game, owner)[2][1], '400 m²');
+  lot.points = draft;
+  game.guide = { ...game.guide, ...lessonSettings(game, owner, step.id) };
+  const after = welcomeRoute(game, owner);
+  assert.equal(after.steps[after.active].id, 'lot-expand');
+  assert.deepEqual(welcomeFacts(step, game, owner).slice(1), [['Extensión máxima','25 × 20 m'],['Área','450 m²']]);
+});
+
+test('plant and inspect target the right plot even with other plots and farms', () => {
+  const owner = farm(), other = farm('two'), free = plot(owner);
+  const planted = { ...plot(owner, 'Café'), id: 'coffee' };
+  const game = land([owner, other], [free, planted, plot(other, 'Banano')]);
+  assert.equal(lessonPlot(game, owner, 'plant'), free);
+  assert.equal(lessonPlot(game, owner, 'inspect-crop'), planted);
+  assert.match(guideMapTarget(game, owner, 'planting', planted.id).data.features[1].properties.label, /Café/);
+  assert.equal(welcomeFacts(plantingRoute(game, owner).steps[3], game, owner)[2][1], '24–36 meses');
+  planted.harvested = true;
+  assert.equal(lessonPlot(game, owner, 'inspect-crop'), undefined);
+});
+
+test('local practice uses a separate save from both the ordinary and demo games', () => {
+  const practice = walkthroughStorage('?recorrido=practica','localhost');
+  assert.equal(practice.preview, true);
+  assert.notEqual(practice.key, previewStorageKey);
+  assert.notEqual(practice.key, landStorageKey);
+  assert.equal(walkthroughStorage('?recorrido=practica','example.com').preview, false);
+});
+
+const { routePhases, harvestProgress, exportEstimate } = load('land-harvest-guide');
+
+test('seven phases close the first three together and start the mission bar at siembra', () => {
+  const intro = routePhases(false, false, false, false, false);
+  assert.equal(intro.active, 0);
+  assert.deepEqual(intro.phases.slice(1).map(p => p.label), ['Siembra', 'Cosecha', 'Animales', 'Mejoras']);
+  for (let n = 1; n <= 4; n++) {
+    const route = routePhases(true, n > 1, n > 2, n > 3, false);
+    assert.equal(route.active, n);
+    assert.equal(route.phases[0].available, false);
+    assert.ok(route.phases.every((p, i) => p.available === (i > 0 && i <= n)));
+  }
+  assert.equal(routePhases(true,true,false,true,true).active, 2, 'old production and upgrades do not bypass harvest');
+  assert.equal(routePhases(true,true,true,true,true).active, 4);
+});
+
+test('stock and market follow one real batch per farm through a reload', () => {
+  const owner = farm(), other = farm('other');
+  const batch = {id:'coffee', farmId:owner.id, plotName:'Lote 1', crop:'Café', kg:50};
+  const game = land([owner,other],[],[{ ...batch, id:'empty', kg:0 }]);
+  assert.equal(harvestProgress(game,owner).completed,0);
+  game.harvests.push(batch);
+  assert.equal(harvestProgress(game,owner).completed,1);
+  assert.equal(harvestProgress(game,other).completed,0);
+  game.guide = lessonSettings(game,owner,'stock/coffee');
+  game.harvests.unshift({...batch, id:'other-batch'});
+  const result = harvestProgress(game,owner);
+  assert.equal(result.completed,2);
+  assert.equal(result.item.id,'coffee');
+  game.guide = lessonSettings(game,owner,'market/coffee');
+  batch.sold = true;
+  assert.equal(harvestProgress(JSON.parse(JSON.stringify(game)),owner).complete,true);
+  assert.equal(game.movements.length,0);
+});
+
+test('market estimate uses wallet costs without altering stocks or selling', () => {
+  const batch = {kg:50, crop:'Café'};
+  const quote = exportEstimate(batch);
+  assert.equal(quote.income,425000);
+  assert.equal(quote.logistics,150000);
+  assert.equal(quote.margin,268500);
+  assert.ok(exportEstimate({crop:'Piña',kg:25}).margin < 0);
+  assert.deepEqual(batch,{kg:50,crop:'Café'});
 });

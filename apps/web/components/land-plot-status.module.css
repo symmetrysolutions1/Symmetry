@@ -67,3 +67,26 @@
 @media (pointer: coarse) {
   .sizeForm.sizeForm input { font-size: 16px; }
 }
+
+.coach { display: flex; gap: 7px; align-items: center; margin-bottom: 5px; }
+.coach svg { width: 56px; height: 56px; flex: none; }
+.coach strong { color: #80dfff; }
+@media (max-height: 700px) {
+  .card { font-size: 11px; line-height: 1.25; max-height: calc(100dvh - 14px); }
+  .card header, .body { padding: 7px 10px; }
+  .card h2 { font-size: 16px; }
+  .card h3 { margin: 5px 0 0; }
+  .summary { gap: 4px; padding: 6px; font-size: 11px; }
+  .card dl div { padding: 3px 0; }
+  .card p { margin-top: 4px; font-size: 10px; }
+  .card .edit { padding-top: 4px; }
+  .coach svg { width: 44px; height: 44px; }
+}
+
+@media (max-height: 700px) {
+  .card .sizeForm { grid-template-columns: minmax(0,1fr) 94px; align-items: end; gap: 6px; margin-top: 4px; }
+  .sizeForm input { box-sizing: border-box; width: 100%; }
+  .sizeForm label { min-width: 0; gap: 2px; }
+  .card .sizeForm button { min-height: 31px; padding: 3px; }
+  .body:has(.sizeForm) .coach { margin-bottom: 2px; }
+}

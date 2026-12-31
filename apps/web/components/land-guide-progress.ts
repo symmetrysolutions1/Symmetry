@@ -2,7 +2,7 @@ import { missionSteps, type missionStepProgress } from "./land-missions";
 import type { animalJourney } from "./land-animal-journey";
 
 export type GuideChain = {
-  steps: { id: string; title: string; complete: boolean }[];
+  steps: { id: string; title: string; complete: boolean; available?: boolean }[];
   active: number;
   complete: boolean;
   title: string;
