@@ -4,19 +4,27 @@ import Image from "next/image";
 import { useId, useMemo, useState } from "react";
 import type { Farm, FarmMissionId, Land } from "./land-model";
 import { learningImpact, missionAction, missionStepProgress, type GuideActivity } from "./land-missions";
+import { guideCheckpoint, samiCue, shouldExplain } from "./land-sami";
+import { selectedGuide } from "./land-guide-characters";
+import { missionGuideChain } from "./land-guide-progress";
+import { LandAnimalGuide } from "./land-animal-guide";
+import { SamiScene } from "./land-sami-scene";
 import styles from "./land-guide.module.css";
 
 const number = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
 type Settings = NonNullable<Land["guide"]>;
 
-export function LandGuide({ land, farm, busy, ready, writeError, activity = "idle", onSettings, onAction, onFocus }: {
+export function LandGuide({ land, farm, busy, ready, writeError, activity = "idle", onSettings, onAction, onAnimalAction, onFocus }: {
   land: Land; farm?: Farm; busy: boolean; ready: boolean; writeError: boolean;
   activity?: GuideActivity;
   onSettings: (settings: Partial<Settings>) => void;
   onAction: () => void;
+  onAnimalAction: () => void;
   onFocus: (mission: FarmMissionId) => void;
 }) {
   const id = useId();
+  const character = selectedGuide(land.guide);
+  const guideName = character.name;
   const progress = useMemo(() => missionStepProgress(land, farm, activity), [land, farm, activity]);
   const impact = useMemo(() => farm ? learningImpact(land, farm) : null, [land, farm]);
   const done = progress.filter(mission => mission.complete).length;
@@ -44,20 +52,55 @@ export function LandGuide({ land, farm, busy, ready, writeError, activity = "idl
   const action = missionAction(land, farm);
   const welcome = land.guide?.introSeen !== true;
   const placing = activity === "farm-placement" || activity === "lot-placement";
-  const collapsed = (busy && !placing) || land.guide?.minimized === true;
+  const collapsed = land.guide?.minimized === true;
   const showReview = !welcome && (reviewing || (!selected.complete && selected.completed > 0));
-  if (collapsed) return <>{nav}<div className={styles.launcher}>
+  const [manualSpeech, setManualSpeech] = useState<string | null>(null);
+  const samiNew = land.guide?.samiSeen !== true;
+  const checkpoint = guideCheckpoint(land, farm);
+  const speechKey = `${checkpoint}/${reviewing ? detailKey : "current"}/${writeError}`;
+  const cue = samiCue({ mission: selected.id, step: stepIndex, stepTitle: step.title, welcome: samiNew || welcome,
+    complete: selected.complete, allComplete: done === 3, reviewing, writeError, farmName: farm?.name, characterName: guideName });
+  const speaking = shouldExplain({ busy: busy || placing, minimized: collapsed, reviewing, writeError,
+    manual: manualSpeech === speechKey, newGuide: samiNew,
+    acknowledged: land.guide?.explainedSteps?.includes(checkpoint) === true });
+  function dismissSami() {
+    setManualSpeech(null);
+    onSettings({ samiSeen: true, introSeen: true, characterId: character.id,
+      explainedSteps: [...new Set([...(land.guide?.explainedSteps ?? []), checkpoint])] });
+  }
+  function continueWithSami() {
+    dismissSami();
+    if (writeError) return;
+    onSettings({ samiSeen: true, introSeen: true, minimized: false });
+    if (reviewing) setReview(undefined);
+    else onAction();
+  }
+  const sami = speaking ? <SamiScene key={speechKey} cue={cue} stepLabel={`MISIÓN ${selectedIndex + 1} · PASO ${stepIndex + 1} DE ${selected.steps.length}`}
+    chain={missionGuideChain(progress, selectedIndex, stepIndex, welcome || samiNew, reviewing)}
+    actionLabel={writeError ? "Entendido" : reviewing ? "Volver al paso actual" : action.label} ready={ready || writeError} welcome={samiNew || welcome}
+    character={character} onSelectCharacter={welcome || samiNew ? id => onSettings({ characterId: id }) : undefined}
+    onAction={continueWithSami} onDismiss={dismissSami} /> : null;
+  // The active editor owns the screen. Do not stack a second instruction card
+  // above terrain placement controls, crop selectors or resource menus.
+  if (busy || placing) return nav;
+  if (speaking) return <>{nav}{sami}</>;
+  if (done === 3 && farm && !reviewing) return <>{nav}<LandAnimalGuide land={land} farm={farm} ready={ready} writeError={writeError}
+    onSettings={onSettings} onAction={onAnimalAction} /></>;
+  if (collapsed) return <>{nav}{sami}<div className={styles.launcher}>
     <button type="button" disabled={busy} aria-expanded="false"
       title={busy ? "Cierra la acción actual para abrir la guía" : "Abrir misiones e impacto educativo"}
-      onClick={() => onSettings({ minimized: false })}>
+      onClick={() => { onSettings({ minimized: false }); setManualSpeech(speechKey); }}>
       <span aria-hidden="true">✦</span> {busy ? "Guía · acción en curso" : "Mi ruta de finca"}
       <small>{done}/3</small>
     </button>
   </div></>;
-  return <>{nav}<section id={id} className={styles.card} data-compact={placing} aria-label="Guía y misiones de Symmetry Land">
+  return <>{nav}{sami}<section id={id} className={styles.card} data-compact={placing} aria-label="Guía y misiones de Symmetry Land">
     <header className={styles.header}>
       <div><small>MI RUTA DE FINCA · APRENDER HACIENDO</small><strong title={farm?.name}>{welcome ? "Tu finca empieza contigo" : farm?.name ?? "Tu primera finca"}</strong></div>
       <span className={styles.progress} role="status" aria-label={`${done} de 3 misiones completadas`}>{done}/3</span>
+      {!placing && <button type="button" className={styles.samiCall} aria-label={`Hablar con ${guideName}`} title={`Hablar con ${guideName}`} onClick={() => setManualSpeech(speechKey)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-6 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" /><path d="M7 9h10M7 13h6" /></svg>
+      </button>}
       {!welcome && !placing && <button className={styles.detailsToggle} type="button" aria-label={impactOpen ? "Ocultar impacto climático y guardado" : "Ver impacto climático y guardado"}
         aria-expanded={impactOpen} aria-controls={id + "-impact"} onClick={() => setImpactPanel(impactOpen ? null : detailKey)}>i</button>}
       <button type="button" aria-label="Minimizar guía" onClick={() => onSettings({ introSeen: true, minimized: true })}>−</button>
@@ -67,7 +110,7 @@ export function LandGuide({ land, farm, busy, ready, writeError, activity = "idl
         <Image className={styles.hero} src="/land/models/finca-primer-plano.png" width={160} height={160} alt="" unoptimized />
         <h2>Construye, siembra y cuida.</h2>
         <p>Tres misiones para poner tu finca en marcha y descubrir cómo tus decisiones se relacionan con el clima.</p>
-        <p className={styles.note}>Sigue los tres botones de arriba. Cada acción completa un paso y llena el progreso de su misión.</p>
+        <p className={styles.note}>Sigue los tres botones de abajo. Cada acción completa un paso y llena el progreso de su misión.</p>
         {farm && <p className={styles.note}>Reconocemos lo que ya construiste. Tu finca y tus animales se conservan.</p>}
       </> : <>
         <article className={styles.task} aria-live="polite">

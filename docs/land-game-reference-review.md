@@ -1,6 +1,6 @@
 # Referencias de juego para Symmetry Land
 
-Revisión de las cuatro tandas de imágenes aportadas por el usuario. La barra inferior se implementa en este ajuste. El resto de este documento es una propuesta de producto, no una lista de funciones terminadas.
+Revisión de las cuatro tandas de imágenes aportadas por el usuario. La barra inferior se publicó con el PR #70. El resto de este documento es una propuesta de producto, no una lista de funciones terminadas. La articulación de la próxima fase y el personaje guía se desarrollan en [el plan de siguiente fase](land-next-phase-and-guide-character.md).
 
 ## Dirección
 

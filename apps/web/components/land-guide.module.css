@@ -30,6 +30,7 @@
 .card button, .launcher button { cursor: pointer; font: inherit; }
 .header button { flex: none; width: 32px; height: 32px; padding: 0; border: 1px solid #7bafc0; border-radius: 50%; background: #11232d; color: #e5fbff; font-size: 22px; }
 .header .detailsToggle { font: 700 16px Georgia, serif; }
+.samiCall svg { display: block; width: 16px; height: 16px; margin: auto; fill: none; stroke: #9be7fa; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .detailsToggle[aria-expanded="true"] { border-color: #55ddff; background: #17475e; }
 .progress { flex: none; padding: 3px 7px; border-radius: 10px; background: #173c4c; color: #b6edf9; font-size: 11px; }
 .body { grid-column: 1; min-height: 0; padding: 12px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
@@ -125,6 +126,7 @@
 }
 @media (max-width: 620px) { .missionNav button > span { display: none; } }
 @media (max-width: 380px) {
+  .header .progress { display: none; }
   .missionNav strong { font-size: 9px; }
   .missionNav button > span, .missionNav button > small { display: none; }
 }
