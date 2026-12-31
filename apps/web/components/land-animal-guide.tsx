@@ -54,7 +54,7 @@ export function LandAnimalGuide({ land, farm, ready, writeError, onSettings, onA
     facts={event && reviewing ? [["Producto", reviewing.label], ["Registro", new Date(event.at).toLocaleDateString("es-CO")]] : undefined}
     kicker="LECHE · RES · HUEVOS · POLLO · CERDO" title={started || reviewing || !journey.next ? title : "Ahora, cuidemos a tus animales"}
     message={`${started || reviewing || !journey.next ? message : "Tu siembra está en marcha. Vamos a preparar un hogar para cada animal y a cuidar su alimentación."}\n\n${journey.products.map(product => `${product.complete ? "✓" : "○"} ${product.label}`).join(" · ")}`}
-    actionLabel={reviewing ? next ? "Siguiente paso" : journey.next ? "Continuar con animales" : "Ir a Mejoras" : !journey.next ? "Ir a Mejoras" : started ? journey.action : "Empezar animales"} disabled={!ready && !reviewing}
+    actionLabel={reviewing ? next ? "Siguiente paso" : journey.next ? "Continuar con animales" : "Finalizar animales" : !journey.next ? "Finalizar animales" : started ? journey.action : "Empezar animales"} disabled={!ready && !reviewing}
     onAction={() => started || reviewing || !journey.next ? act() : onSettings({ ...lessonSettings(land, farm, "animals-started"), animalsStarted: true })}
     onPrevious={previous ? () => selectStep(previous.id) : undefined} onNext={next ? () => selectStep(next.id) : undefined}
     onMinimize={() => onSettings({ minimized: true })} writeError={writeError} />;
