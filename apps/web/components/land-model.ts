@@ -67,6 +67,7 @@ export type Harvest = {
   id: string;
   farmId: string;
   plotName: string;
+  plotId?: string;
   crop: string;
   kg: number;
   sold?: boolean;
@@ -75,7 +76,7 @@ export type Harvest = {
 };
 export type AnimalProduct = "milk" | "beef" | "eggs" | "chicken" | "pork";
 export type AnimalProduction = { id: string; farmId: string; product: AnimalProduct; at: string };
-export type Land = { farms: Farm[]; plots: Plot[]; resources: LandResource[]; movements: Movement[]; notes: { id: string; text: string }[]; harvests: Harvest[]; animalProduction?: AnimalProduction[]; guide?: { introSeen?: boolean; minimized?: boolean; samiSeen?: boolean; animalsStarted?: boolean; characterId?: "isidro" | "jacinto" | "benicio" | "elias" | "aurelio"; explainedSteps?: string[] } };
+export type Land = { farms: Farm[]; plots: Plot[]; resources: LandResource[]; movements: Movement[]; notes: { id: string; text: string }[]; harvests: Harvest[]; animalProduction?: AnimalProduction[]; guide?: { welcomeFinished?: boolean; introSeen?: boolean; minimized?: boolean; samiSeen?: boolean; animalsStarted?: boolean; characterConfirmed?: boolean; welcomeLessons?: Record<string, string[]>; characterId?: "isidro" | "jacinto" | "benicio" | "elias" | "aurelio"; explainedSteps?: string[] } };
 export const emptyLand: Land = { farms: [], plots: [], resources: [], movements: [], notes: [], harvests: [] };
 export function farmNumber(name: string): number | null {
   const match = /^Finca\s+0*(\d+)$/i.exec(name.trim());

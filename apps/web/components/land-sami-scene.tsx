@@ -1,128 +1,89 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef } from "react";
+import Image from "next/image";
+import type { GuideFacts } from "./land-welcome";
 import type { SamiCue } from "./land-sami";
-import { adjacentGuide, guideCharacters, guidePose, type GuideCharacter, type GuideCharacterId } from "./land-guide-characters";
+import { adjacentGuide, guideCharacters, type GuideCharacter, type GuideCharacterId } from "./land-guide-characters";
+import { GuidePortrait } from "./land-guide-portrait";
+import { GuideActionBar, GuideStepChain } from "./land-guide-chain";
 import type { GuideChain } from "./land-guide-progress";
 import styles from "./land-sami-scene.module.css";
 
-export function SamiScene({ cue, stepLabel, chain, actionLabel, ready, welcome, character, onSelectCharacter, onAction, onDismiss }: {
-  cue: SamiCue; stepLabel: string; actionLabel: string; ready: boolean; welcome: boolean;
+export function LessonFacts({ facts }: { facts: GuideFacts }) {
+  return <dl className={styles.facts}>{facts.map(([key, value]) =>
+    <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>;
+}
+
+export function SamiScene({ facts, cue, stepLabel, chain, showChain = false, actionLabel, ready, welcome, character, illustration, onShowMap, onSelectCharacter, onStepSelect, onPrevious, onNext, onAction, onDismiss }: {
+  facts?: GuideFacts; cue: SamiCue; stepLabel: string; actionLabel: string; ready: boolean; welcome: boolean;
   chain: GuideChain;
+  showChain?: boolean;
+  onStepSelect?: (id: string) => void;
+  onPrevious?: () => void; onNext?: () => void;
+  illustration?: { model: string; label: string }; onShowMap?: () => void;
   character: GuideCharacter; onSelectCharacter?: (id: GuideCharacterId) => void;
   onAction: () => void; onDismiss: () => void;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  const utterance = useRef<SpeechSynthesisUtterance | null>(null);
-  const [speaking, setSpeaking] = useState(false);
-  const [voiceNotice, setVoiceNotice] = useState("");
   const guideName = character.name;
-  const [poseX, poseY] = guidePose[cue.gesture];
   function changeCharacter(direction: -1 | 1) {
-    stopVoice();
     onSelectCharacter?.(adjacentGuide(character.id, direction).id);
   }
 
   useEffect(() => {
     const element = dialog.current;
     if (element && !element.open) element.showModal();
-    function pauseWhenHidden() {
-      if (document.hidden && utterance.current) {
-        utterance.current.onstart = utterance.current.onend = utterance.current.onerror = null;
-        window.speechSynthesis.cancel();
-        utterance.current = null;
-        setSpeaking(false);
-      }
-    }
-    document.addEventListener("visibilitychange", pauseWhenHidden);
     return () => {
-      document.removeEventListener("visibilitychange", pauseWhenHidden);
-      const active = utterance.current;
-      if (active) {
-        active.onstart = active.onend = active.onerror = null;
-        window.speechSynthesis.cancel();
-        utterance.current = null;
-      }
       if (element?.open) element.close();
     };
   }, []);
 
-  function stopVoice() {
-    if (utterance.current) {
-      utterance.current.onstart = utterance.current.onend = utterance.current.onerror = null;
-      window.speechSynthesis.cancel();
-      utterance.current = null;
-    }
-    setSpeaking(false);
-  }
-  function listen() {
-    if (speaking) { stopVoice(); return; }
-    if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
-      setVoiceNotice("Puedes seguir la explicación leyendo este mensaje. La voz no está disponible en este navegador.");
-      return;
-    }
-    stopVoice();
-    setVoiceNotice("");
-    const speech = new SpeechSynthesisUtterance(`${cue.title}. ${cue.message}`);
-    speech.lang = "es-CO";
-    speech.rate = .92;
-    speech.pitch = .9;
-    const voices = window.speechSynthesis.getVoices();
-    const voice = voices.find(item => item.lang.toLowerCase() === "es-co") ?? voices.find(item => item.lang.toLowerCase().startsWith("es"));
-    if (voice) speech.voice = voice;
-    utterance.current = speech;
-    speech.onstart = () => setSpeaking(true);
-    speech.onend = () => { utterance.current = null; setSpeaking(false); };
-    speech.onerror = () => { utterance.current = null; setSpeaking(false); setVoiceNotice("La voz se interrumpió. El mensaje sigue disponible para leerlo."); };
-    window.speechSynthesis.speak(speech);
-  }
-  function finish(callback: () => void) { stopVoice(); callback(); }
+  function finish(callback: () => void) { callback(); }
 
   return <dialog ref={dialog} className={styles.dialog} data-sami-scene aria-labelledby={id + "-title"} aria-describedby={id + "-message"}
     onCancel={event => { event.preventDefault(); finish(onDismiss); }}>
-    <div className={styles.scene} data-gesture={cue.gesture} data-speaking={speaking} data-character={character.id}
+    <div className={styles.scene} data-gesture={cue.gesture} data-character={character.id}
       onKeyDown={event => {
-        if (!onSelectCharacter || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+        if (!onSelectCharacter || !["ArrowLeft", "ArrowRight"].includes(event.key) || (event.target as HTMLElement).closest("ol")) return;
         event.preventDefault(); changeCharacter(event.key === "ArrowLeft" ? -1 : 1);
       }}>
       <button className={styles.close} type="button" aria-label={`Cerrar explicación de ${guideName}`} onClick={() => finish(onDismiss)}>×</button>
       <div className={styles.character}>
-        <svg className={styles.portrait} viewBox={`${poseX} ${poseY} 1 1`} preserveAspectRatio="xMidYMax meet" role="img"
-          aria-label={`${guideName}, tu guía de campo, de unos 68 años`} data-guide-portrait>
-          <title>{guideName}</title>
-          <defs><clipPath id={id + "-portrait-clip"}><rect x={poseX} y={poseY} width="1" height="1" /></clipPath></defs>
-          <image href={`/land/guides/${character.image}`} x="0" y="0" width="2" height="2" preserveAspectRatio="none" clipPath={`url(#${id}-portrait-clip)`} />
-        </svg>
+        <GuidePortrait className={styles.portrait} character={character} gesture={cue.gesture} />
       {onSelectCharacter && <>
         <button className={`${styles.characterArrow} ${styles.previous}`} type="button" aria-label="Guía anterior" onClick={() => changeCharacter(-1)}>
-          <svg viewBox="0 0 60 60" aria-hidden="true"><path d="M35 5 12 30 35 55 39 51 19.5 30 39 9Z" /></svg>
+          <svg viewBox="0 0 60 60" aria-hidden="true"><path d="M36 7 Q38 5 40 8 Q42 10 40 12 L23 30 40 48 Q42 50 40 52 Q38 55 36 53 L15 33 Q12 30 15 27Z" /></svg>
         </button>
         <button className={`${styles.characterArrow} ${styles.next}`} type="button" aria-label="Guía siguiente" onClick={() => changeCharacter(1)}>
-          <svg viewBox="0 0 60 60" aria-hidden="true"><path d="M25 5 48 30 25 55 21 51 40.5 30 21 9Z" /></svg>
+          <svg viewBox="0 0 60 60" aria-hidden="true"><path d="M24 7 Q22 5 20 8 Q18 10 20 12 L37 30 20 48 Q18 50 20 52 Q22 55 24 53 L45 33 Q48 30 45 27Z" /></svg>
         </button>
       </>}
       </div>
       <section className={styles.speech} data-welcome={welcome}>
         <div className={styles.speechHeader}>
-          <div className={styles.speaker}><strong>{guideName}</strong><span>Tu guía de campo</span></div>
+          <div className={styles.speaker}><strong>{guideName}</strong></div>
           <div className={styles.routeProgress} aria-label={stepLabel}>
-            <span className={styles.activeStep} aria-live="polite">{chain.title}</span>
-            <ol className={styles.stepChain} aria-label="Pasos del recorrido">
-              {chain.steps.map((step, index) => {
-                const state = chain.complete ? "done" : index === chain.active ? "active" : step.complete ? "done" : "pending";
-                return <li key={step.id} data-state={state} aria-current={state === "active" ? "step" : undefined}
-                  aria-label={`${step.title} · ${state === "active" ? "paso actual" : state === "done" ? "completado" : "pendiente"}`} title={step.title}><span /></li>;
-              })}
-            </ol>
-            {onSelectCharacter && <small className={styles.selectorStatus} aria-live="polite">Guía {guideCharacters.findIndex(item => item.id === character.id) + 1} / {guideCharacters.length}</small>}
+            <div className={styles.progressHeading}>
+              <span className={styles.activeStep} aria-live="polite">{chain.title}</span>
+              <small className={styles.progressCount} aria-live="polite">{welcome
+                ? `${guideCharacters.findIndex(item => item.id === character.id) + 1}/${guideCharacters.length}`
+                : `${chain.active + 1}/${chain.steps.length}`}</small>
+            </div>
+            {showChain && chain.steps.length > 1 && <GuideStepChain chain={chain} onSelect={onStepSelect ? id => finish(() => onStepSelect(id)) : undefined} />}
           </div>
         </div>
-        <h2 id={id + "-title"}>{cue.title}</h2>
+        <div className={styles.lessonHeading}>
+          <h2 id={id + "-title"}>{cue.title}</h2>
+          {illustration && (onShowMap ? <button className={styles.lessonModel} type="button" aria-label={`Ver ${illustration.label.toLocaleLowerCase("es-CO")} en el mapa`} onClick={() => finish(onShowMap)}>
+            <Image src={`/land/models/${illustration.model}.png`} alt={`Ilustración de ${illustration.label}`} width={80} height={80} unoptimized />
+          </button> : <Image className={styles.lessonModel} src={`/land/models/${illustration.model}.png`} alt={`Ilustración de ${illustration.label}`} width={80} height={80} unoptimized />)}
+        </div>
+        {facts && <LessonFacts facts={facts} />}
         <p id={id + "-message"}>{cue.message}</p>
-        <button className={styles.listen} type="button" aria-pressed={speaking} onClick={listen}>{speaking ? "Detener voz" : `Escuchar a ${guideName}`}</button>
-        {voiceNotice && <p className={styles.voiceNotice} role="status">{voiceNotice}</p>}
-        <button className={styles.primary} type="button" disabled={!ready} onClick={() => finish(onAction)}>{ready ? actionLabel : "Cargando el mapa…"}</button>
+        <GuideActionBar label={ready ? actionLabel : "Cargando el mapa…"} disabled={!ready} onAction={() => finish(onAction)}
+          onPrevious={onPrevious ? () => finish(onPrevious) : undefined} onNext={onNext ? () => finish(onNext) : undefined} />
       </section>
     </div>
   </dialog>;
