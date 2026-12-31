@@ -5,7 +5,7 @@ export const farmMissions = [
     detail: "Ubica y guarda tu finca. Su superficie será el punto de partida para entender tus decisiones.",
     learning: "Delimitar ayuda a planificar el uso del suelo. Construir aquí representa una acción del juego." },
   { id: "planting", title: "Siembra tu primer futuro", model: "siembra-primer-plano",
-    detail: "Añade un lote y registra una siembra. Elige el cultivo, el método y su medida inicial.",
+    detail: "Añade un lote y registra una siembra. Elige el cultivo y el método de siembra.",
     learning: "Registrar el cultivo y su superficie inicia el seguimiento agrícola. El crecimiento mantiene sus tiempos aproximados." },
   { id: "care", title: "Cuida los recursos", model: "mejora-agua",
     detail: "Instala captación de agua lluvia o paneles solares en esta finca. Puedes elegir cualquiera de las dos mejoras.",
@@ -89,7 +89,7 @@ export const missionSteps = [
   [
     { title: "Dale espacio a tu siembra", text: "Añade un lote dentro de tu finca. Ajusta su posición y confirma Añadir lote." },
     { title: "Elige lo que vas a cultivar", text: "Abre Elegir mi siembra y selecciona un cultivo. Consulta su tiempo de crecimiento aproximado." },
-    { title: "Registra tu primera siembra", text: "Elige semilla, plántula o esqueje, indica su medida inicial y confirma la siembra." },
+    { title: "Registra tu primera siembra", text: "Elige semilla, plántula o esqueje y confirma la siembra para iniciar su seguimiento." },
   ],
   [
     { title: "Piensa en el agua y la energía", text: "Abre las mejoras de esta finca. Puedes elegir captación de lluvia o energía solar." },

@@ -73,7 +73,9 @@ export type Harvest = {
   exportStage?: ExportStage;
   euReservation?: { id: string; destination: "Unión Europea"; reservedAt: string };
 };
-export type Land = { farms: Farm[]; plots: Plot[]; resources: LandResource[]; movements: Movement[]; notes: { id: string; text: string }[]; harvests: Harvest[]; guide?: { introSeen?: boolean; minimized?: boolean } };
+export type AnimalProduct = "milk" | "beef" | "eggs" | "chicken" | "pork";
+export type AnimalProduction = { id: string; farmId: string; product: AnimalProduct; at: string };
+export type Land = { farms: Farm[]; plots: Plot[]; resources: LandResource[]; movements: Movement[]; notes: { id: string; text: string }[]; harvests: Harvest[]; animalProduction?: AnimalProduction[]; guide?: { introSeen?: boolean; minimized?: boolean; samiSeen?: boolean; animalsStarted?: boolean; characterId?: "isidro" | "jacinto" | "benicio" | "elias" | "aurelio"; explainedSteps?: string[] } };
 export const emptyLand: Land = { farms: [], plots: [], resources: [], movements: [], notes: [], harvests: [] };
 export function farmNumber(name: string): number | null {
   const match = /^Finca\s+0*(\d+)$/i.exec(name.trim());

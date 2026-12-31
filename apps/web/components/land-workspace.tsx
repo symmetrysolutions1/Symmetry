@@ -9,17 +9,20 @@ import { LngLat, type Map as MapLibre, type MapMouseEvent } from "maplibre-gl";
 import {
   area, createFarm, emptyLand, farmBoundary, farmContainsPoint, farmNumber, farmPlacementFeatures, farmsIntersect, farmsOverlap, farmStructureError, FARM_PLACEMENT_HEIGHT,
   findPlot, animalStructureFootprint, farmBoundaryClearance, farmContainsFootprint, farmHouseFootprint, farmHousePlacementError, footprintPlacementFeatures, fromFarmMeters, improvements, landFeatures, livestock, lotPlacementFeatures, nextFarmNumber, plotAt, plotByNumber, resizeFarmBoundary, toFarmMeters, toMeters, transformFarmGeometry, validateAnimalArea, validatePlot,
-  cropCycles, fertilizers, plantingMethods, type Coordinate, type ExportStage, type Fertilizer, type Farm, type FarmMissionId, type FarmStructure, type Harvest, type Land, type LandResource, type LivestockBuild, type Planting, type Plot,
+  cropCycles, fertilizers, plantingMethods, type AnimalProduct, type Coordinate, type ExportStage, type Fertilizer, type Farm, type FarmMissionId, type FarmStructure, type Harvest, type Land, type LandResource, type LivestockBuild, type Planting, type Plot,
 } from "./land-model";
 import { addFarmScene, readFarmRelief } from "./land-farm-scene";
 import { reserveLandscape } from "./land-landscape";
-import { PlotStatus, PlantingSizeForm } from "./land-plot-status";
+import { PlotStatus } from "./land-plot-status";
 import { LandGuide } from "./land-guide";
 import { missionAction, missionProgress, reconcileMissions } from "./land-missions";
 import { guideMapTarget } from "./land-guide-map";
+import { animalJourney, completeAnimalProduction } from "./land-animal-journey";
+import { landStorageKey, walkthroughStorage } from "./land-storage";
+import { initialBuildPoint } from "./land-build-placement";
 import styles from "./land-workspace.module.css";
 
-const storageKey = "symmetry.explore.land.v2";
+const storageKey = landStorageKey;
 const previousStorageKey = "symmetry.explore.land.v1";
 const sourceId = "land-workspace";
 const placementSource = "land-farm-placement";
@@ -224,32 +227,6 @@ function placementCenter(map: MapLibre): Coordinate {
   return [lng, lat];
 }
 
-function initialBuildPoint(farm: Land["farms"][number], land: Land, size: { width: number; depth: number }, kind: "lot" | LivestockBuild): Coordinate {
-  const [houseEast, houseNorth] = toFarmMeters(farm, farm.houseLocation ?? farm.center);
-  // The house door is on its south facade (positive local Z in the model).
-  const frontNorth = houseNorth - 8 - 5 - size.depth / 2;
-  const stepEast = Math.max(5, size.width / 2), stepNorth = Math.max(5, size.depth / 2);
-  const lotNumber = land.plots.filter((plot) => plot.farmId === farm.id).length + 1;
-  let checked = 0;
-  for (let forward = 0; forward < 25; forward++) {
-    const north = frontNorth - forward * stepNorth;
-    if (north - size.depth / 2 < -(farm.depth ?? 100) / 2 + 5 - .01) break;
-    for (let lateral = 0; lateral < 35; lateral++) {
-      const offset = lateral === 0 ? 0 : (lateral % 2 ? -1 : 1) * Math.ceil(lateral / 2) * stepEast;
-      const east = houseEast + offset;
-      if (Math.abs(east) + size.width / 2 > (farm.width ?? 100) / 2 - 5 + .01) continue;
-      const point = fromFarmMeters(farm, east, north);
-      checked++;
-      if (kind === "lot") {
-        const candidate = plotAt(farm, point, lotNumber, size.width, size.depth);
-        if (!validatePlot(farm, candidate, candidate.points, land.plots) && farmBoundaryClearance(farm, candidate.points)) return point;
-      } else if (!farmStructureError(farm, point, land.plots, kind)) return point;
-    }
-    if (checked > 800) break;
-  }
-  return fromFarmMeters(farm, houseEast, frontNorth);
-}
-
 function isCoordinate(value: unknown): value is Coordinate {
   return Array.isArray(value) && value.length >= 2 && Number.isFinite(value[0]) && Number.isFinite(value[1]);
 }
@@ -263,6 +240,9 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
 }) {
   const [land, setLand] = useState(emptyLand);
   const [loaded, setLoaded] = useState(false);
+  const storageKeyRef = useRef(storageKey);
+  const [walkthrough, setWalkthrough] = useState(false);
+  const animalGuideActive = useRef(false);
   const [guideMission, setGuideMission] = useState<{ mission: FarmMissionId; key: string } | null>(null);
   const [tool, setTool] = useState<LandTool | null>(null);
   const [submenuPage, setSubmenuPage] = useState<SubmenuPage>("root");
@@ -402,6 +382,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   }, [farmSelectorOpen]);
 
   const closeMapFocus = useCallback(() => {
+    animalGuideActive.current = false;
     setFocusedAsset(null);
     setPendingFocusDelete(false);
     const previous = focusReturn.current;
@@ -697,8 +678,15 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     queueMicrotask(() => {
       if (cancelled) return;
       try {
-        localStorage.removeItem(previousStorageKey);
-        const raw = localStorage.getItem(storageKey);
+        const session = walkthroughStorage(window.location.search, window.location.hostname);
+        storageKeyRef.current = session.key;
+        setWalkthrough(session.preview);
+        if (!session.preview) localStorage.removeItem(previousStorageKey);
+        if (session.reset) {
+          localStorage.removeItem(session.key);
+          window.history.replaceState(window.history.state, "", `${window.location.pathname}?${session.search}${window.location.hash}`);
+        }
+        const raw = localStorage.getItem(session.key);
         if (raw) {
           const saved = JSON.parse(raw) as Land;
           const farms = (saved.farms ?? []).filter((item) => isCoordinate(item.center)).map((item) => ({
@@ -716,7 +704,9 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
             .map((plot) => plot.harvested ? { ...plot, prepared: true, crop: undefined, harvested: false, planting: undefined, fertilizer: undefined } : { ...plot, prepared: true });
           const resources = (Array.isArray(saved.resources) ? saved.resources : []).filter((item) => (item.kind === "forest" || item.kind === "water")
             && typeof item.name === "string" && Array.isArray(item.points) && item.points.length >= 3 && item.points.every(isCoordinate));
-          setLand({ ...emptyLand, ...saved, farms, plots, resources });
+          const animalProduction = (Array.isArray(saved.animalProduction) ? saved.animalProduction : [])
+            .filter(event => farmIds.has(event.farmId) && ["milk", "beef", "eggs", "chicken", "pork"].includes(event.product) && Number.isFinite(Date.parse(event.at)));
+          setLand({ ...emptyLand, ...saved, farms, plots, resources, animalProduction });
           setFarmId((current) => current || farms[0]?.id || "");
         }
       } catch {
@@ -742,7 +732,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     queueMicrotask(() => {
       if (cancelled) return;
       try {
-        localStorage.setItem(storageKey, JSON.stringify(land));
+        localStorage.setItem(storageKeyRef.current, JSON.stringify(land));
       } catch {
         setWriteError(true);
       }
@@ -2175,7 +2165,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     onFocusLimitChange(null);
   }
 
-  function runFocusAction(action: "edit-farm" | "move-house" | "wallet" | "storage" | "edit-area" | "plant" | "fertilize" | "harvest" | "status" | "feed" | "sell" | "sell-eggs" | "sell-chicken") {
+  function runFocusAction(action: "edit-farm" | "move-house" | "wallet" | "storage" | "edit-area" | "plant" | "fertilize" | "harvest" | "status" | "feed" | "milk" | "sell" | "sell-eggs" | "sell-chicken") {
     if (!focusedAsset) return;
     const owner = land.farms.find((item) => item.id === focusedAsset.farmId);
     if (!owner) return;
@@ -2216,11 +2206,11 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
       if (action === "harvest") { setHarvestIds([plot.id]); setMapAction("harvest"); setMode("harvest"); }
       return;
     }
-    if (!structure || !["feed", "sell", "sell-eggs", "sell-chicken"].includes(action)) return;
+    if (!structure || !["feed", "milk", "sell", "sell-eggs", "sell-chicken"].includes(action)) return;
+    if (action === "milk" && structure.kind !== "cattle") return;
     const economy = animalEconomy[structure.kind];
     const maximum = structure.kind === "pigs" ? 10 : 12;
-    const sellingAnimal = structure.kind !== "chickens" || action === "sell-chicken";
-    if (action !== "feed" && (structure.soldAnimals ?? 0) >= maximum) {
+    if ((structure.soldAnimals ?? 0) >= maximum) {
       setMessage("No quedan animales disponibles para esta venta simulada.");
       return;
     }
@@ -2234,19 +2224,28 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
           concept: `Alimentación de ${structure.kind}`, amount: -economy.feed }],
       }));
       setMessage(`Alimento registrado · costo simulado ${money.format(economy.feed)}.`);
+      if (animalGuideActive.current) { animalGuideActive.current = false; leaveFocusForAction(); }
       return;
     }
-    if (!structure.lastFedAt) { setMessage("Alimenta los animales antes de vender la producción."); return; }
+    if (!structure.lastFedAt) { setMessage("Alimenta los animales antes de registrar su producción."); return; }
+    const production: AnimalProduct = action === "milk" ? "milk" : structure.kind === "cattle" ? "beef"
+      : structure.kind === "pigs" ? "pork" : action === "sell-chicken" ? "chicken" : "eggs";
+    const event = { id: crypto.randomUUID(), at: new Date().toISOString() };
+    if (action === "milk") {
+      setLand(current => completeAnimalProduction(current, owner.id, production, event) ?? current);
+      setMessage("Ordeñada registrada · actividad simulada.");
+      if (animalGuideActive.current) { animalGuideActive.current = false; leaveFocusForAction(); }
+      return;
+    }
     const product = structure.kind === "chickens" ? action === "sell-chicken" ? "carne de pollo" : "huevos" : economy.product;
     const saleValue = structure.kind === "chickens" && action === "sell-chicken" ? chickenMeatSale : economy.sale;
-    setLand((current) => ({ ...current,
-      farms: current.farms.map((item) => item.id !== owner.id ? item : { ...item,
-        structures: item.structures?.map((entry) => entry.kind === structure.kind ? { ...entry,
-          lastFedAt: undefined, soldAnimals: (entry.soldAnimals ?? 0) + (sellingAnimal ? 1 : 0) } : entry) }),
-      movements: [...current.movements, { id: crypto.randomUUID(), farmId: owner.id,
-        concept: `Venta simulada de ${product}`, amount: saleValue }],
-    }));
+    const movement = { id: crypto.randomUUID(), farmId: owner.id, concept: `Venta simulada de ${product}`, amount: saleValue };
+    setLand(current => {
+      const updated = completeAnimalProduction(current, owner.id, production, event);
+      return updated ? { ...updated, movements: [...updated.movements, movement] } : current;
+    });
     setMessage(`Venta simulada de ${product} · ${money.format(saleValue)}.`);
+    if (animalGuideActive.current) { animalGuideActive.current = false; leaveFocusForAction(); }
   }
 
   function confirmFocusedDeletion() {
@@ -2259,6 +2258,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         plots: current.plots.filter((item) => item.farmId !== target.farmId),
         movements: current.movements.filter((item) => item.farmId !== target.farmId),
         harvests: current.harvests.filter((item) => item.farmId !== target.farmId),
+        animalProduction: current.animalProduction?.filter(item => item.farmId !== target.farmId),
       }));
       setFarmId(land.farms.find((item) => item.id !== target.farmId)?.id ?? "");
       setSelected(undefined);
@@ -2326,6 +2326,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
   }
 
   function continueGuide() {
+    animalGuideActive.current = false;
     setGuideMission(null);
     const action = missionAction(land, activeFarm);
     guideActionRef.current = null;
@@ -2358,13 +2359,32 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     }
   }
 
+  function continueAnimalGuide() {
+    if (!map || !activeFarm) return;
+    const journey = animalJourney(land, activeFarm);
+    if (!journey.next) { pickFarm(activeFarm.id); return; }
+    setFarmId(activeFarm.id);
+    setTool(null); setPanel(null); setMapAction(null); setMode(null);
+    onCloseMenu();
+    if (!journey.structure) {
+      const build = livestock.find(item => item.id === journey.next?.species);
+      if (build) startAnimalBuild(build);
+      return;
+    }
+    animalGuideActive.current = true;
+    openMapFocus({ kind: "animal", id: journey.structure.kind, farmId: activeFarm.id,
+      title: livestock.find(item => item.id === journey.structure?.kind)?.structure ?? "Granja de animales",
+      center: journey.structure.location, points: animalStructureFootprint(activeFarm, journey.structure) });
+  }
+
   return <>
+    {walkthrough && <div className={styles.walkthroughBadge} role="status">Recorrido de prueba · guardado aparte</div>}
     {loaded && <LandGuide land={land} farm={activeFarm} ready={Boolean(map)} writeError={writeError}
       activity={mode === "insert" ? "farm-placement" : mode === "add-lot" ? "lot-placement" : mapAction === "plant" ? plantChoice ? "crop-chosen" : "planting" : tool === "farm" && submenuPage === "farm-upgrades" ? "improvements" : "idle"}
       busy={Boolean(mode || tool || focusedAsset || mapAction || panel || menuAnchor || farmSelectorOpen)}
       onSettings={settings => setLand(current => ({ ...current, guide: { ...current.guide, ...settings } }))}
       onFocus={focusGuideMission}
-      onAction={continueGuide} />}
+      onAction={continueGuide} onAnimalAction={continueAnimalGuide} />}
     {land.farms.length > 0 && <div ref={farmSelector} className={styles.farmQuickSelect}>
       <span>FINCAS</span>
       <button className={styles.farmSelectButton} type="button" aria-label="Seleccionar finca en el visor Land"
@@ -2416,8 +2436,9 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         {focusedAsset.kind === "animal" && focusedAnimal && <>
           <LandAction model="ajustar-vertices" iconBadge="pencil" onClick={() => runFocusAction("edit-area")}>Modificar área</LandAction>
           <LandAction model="granja-animales" iconBadge="animal" onClick={() => runFocusAction("feed")}>Dar alimento</LandAction>
+          {focusedAnimal.kind === "cattle" && <LandAction model="establo-res" onClick={() => runFocusAction("milk")}>Ordeñar</LandAction>}
           {focusedAnimal.kind === "chickens" ? <>
-            <LandAction model="cesta-huevos" iconBadge="shopping" onClick={() => runFocusAction("sell-eggs")}>Vender huevos</LandAction>
+            <LandAction model="cesta-huevos" iconBadge="shopping" onClick={() => runFocusAction("sell-eggs")}>Recoger y vender huevos</LandAction>
             <LandAction model="carne-pollo" iconBadge="shopping" onClick={() => runFocusAction("sell-chicken")}>Vender carne<br />de pollo</LandAction>
           </> : <LandAction model="carne-res" iconBadge="shopping" onClick={() => runFocusAction("sell")}>
             Vender carne<br />de {focusedAnimal.kind === "cattle" ? "res" : "cerdo"}
@@ -2544,7 +2565,7 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         "Selecciona en el mapa los lotes para cosechar"}</span>
       <button type="button" onClick={() => { setMode(null); setMapAction(null); setHarvestIds([]); setMessage(""); }}>Cancelar</button>
     </section>}
-    {mapAction && <section className={styles.mapActionCard} aria-label={mapAction === "upgrades" ? "Compras y mejoras de finca" : mapAction === "animals" ? "Construcción para animales" : mapAction === "plant" ? "Registrar siembra" : mapAction === "fertilizer" ? "Fertilizar lote" : "Registrar cosecha"}>
+    {mapAction && <section className={styles.mapActionCard} data-action={mapAction} aria-label={mapAction === "upgrades" ? "Compras y mejoras de finca" : mapAction === "animals" ? "Construcción para animales" : mapAction === "plant" ? "Registrar siembra" : mapAction === "fertilizer" ? "Fertilizar lote" : "Registrar cosecha"}>
       <header><h2>{mapAction === "upgrades" ? "COMPRAS Y MEJORAS · " + (farm?.name ?? "") : mapAction === "animals" ? "ANIMALES · " + (activeFarm?.name ?? "") : mapAction === "plant" ? "NUEVA SIEMBRA" : mapAction === "fertilizer" ? "FERTILIZANTE" : "COSECHA"}</h2>
         <button type="button" aria-label="Cerrar opciones" onClick={closeMapAction}>×</button></header>
       {mapAction === "upgrades" && farm && improvements.map((item) => {
@@ -2566,8 +2587,9 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
         <p>Método de siembra</p>
         <div className={styles.optionButtons}>{plantingMethods.map((method) => <button className={plantMethod === method ? styles.optionSelected : ""} key={method} type="button" onClick={() => setPlantMethod(method)}>{method}</button>)}</div>
         {plantChoice && <p>Primera cosecha estimada en {cropCycles.find((crop) => crop.name === plantChoice)?.months}. El tiempo varía según el método, la variedad, el clima y el manejo.</p>}
-        <PlantingSizeForm key={plantMethod + plantChoice} method={plantMethod} disabled={!plantChoice}
-          label={`Sembrar ${plantChoice ?? ""}`} onSave={(size) => plantChoice && plantSelected(plantChoice, size)} />
+        <button type="button" disabled={!plantChoice} onClick={() => plantChoice && plantSelected(plantChoice)}>
+          {plantChoice ? `Sembrar ${plantChoice}` : "Elige un cultivo para sembrar"}
+        </button>
       </>}
       {mapAction === "fertilizer" && selected?.crop && <>
         <p>{selected.name} · {selected.crop}</p>
