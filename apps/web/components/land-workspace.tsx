@@ -50,7 +50,7 @@ const tools = [
 const panels = ["Billetera", "Fincas y lotes", "Agenda de notas", "Exportar mercados", "Costos operativos", "Almacenamiento"] as const;
 type SubmenuPage = "root" | "farm-edit" | "farm-upgrades" | "farm-animals" | "lot-add" | "plant-start" | "plant-harvest" | "plant-fertilize";
 type MapAction = "upgrades" | "animals" | "plant" | "harvest" | "fertilizer";
-type GuidedSite = { asset: FocusedAsset; action: "animal-stock" | "stock" | "market" | "improve" | "animal" };
+type GuidedSite = { asset: FocusedAsset; action: "intro-home" | "animal-stock" | "stock" | "market" | "improve" | "animal" };
 type FocusedAsset = { kind: "farm" | "house" | "animal" | "plot"; id: string; farmId: string; title: string; center: Coordinate; points: Coordinate[] };
 type AnimalBuildOption = Omit<LivestockBuild, "width" | "depth"> & { width: number; depth: number };
 type Panel = (typeof panels)[number];
@@ -2480,7 +2480,10 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     if (action === "create-farm") { startFarmPlacement(); return; }
     if (!activeFarm) return;
     setFarmId(activeFarm.id);
-    if (action === "add-plot") {
+    if (action === "inspect-home") {
+      targetSite({ action: "intro-home", asset: { kind: "house", id: activeFarm.id, farmId: activeFarm.id,
+        title: "CASA DE " + activeFarm.name, center: activeFarm.houseLocation ?? activeFarm.center, points: farmHouseFootprint(activeFarm) } });
+    } else if (action === "add-plot") {
       startNewPlot();
     } else if (action === "plant" || action === "resize-plot" || action === "inspect-crop" || action === "harvest") {
       const plot = lessonPlot(land, activeFarm, action === "harvest" ? "inspect-crop" : action);
@@ -2554,10 +2557,11 @@ export function LandWorkspace({ map, menuAnchor, onCloseMenu, onPlacementLimitCh
     {coaching && !pendingFocusDelete && !panel && !tool && !menuAnchor && <aside className={styles.mapCoach} data-focus={Boolean(guidedFocus || siteFocus)} aria-label="Ayuda del acompañante">
       <GuidePortrait character={companion} gesture={guidedFocus === "plant" ? "plant" : "point"} />
       <div role="status"><strong>{companion.name}</strong>
-        {mode === "insert" ? "Desliza el mapa. Cuando el terreno esté listo, toca Definir finca."
-        : mode === "add-lot" ? "Deja libre el borde de la finca y toca Añadir lote."
+        {mode === "insert" ? "Desliza el mapa.\n\nCuando el terreno esté listo, toca Definir finca."
+        : mode === "add-lot" ? "Busca un espacio libre dentro de la finca.\n\nDesliza el mapa y toca Añadir lote cuando quede bien ubicado."
         : mode === "build-animal" ? "Mueve el mapa hasta que el corral quepa sin tocar otros lotes. Confirma con Ubicar."
         : mode === "guide-site" ? message || "Toca la zona marcada (" + siteName + ") para verla de cerca."
+        : siteFocus === "intro-home" ? "Estamos junto a la casa.\n\nAquí están el silo y los accesos a lotes, almacenamiento y mejoras."
         : siteFocus === "improve" ? "Pulsa Mejoras. Invierte los ingresos simulados en agua o en un área de paneles solares."
         : siteFocus === "stock" ? "Pulsa Almacenamiento para comprobar los kilos de tu cosecha."
         : siteFocus === "animal-stock" ? "Pulsa Almacenamiento para revisar la producción animal registrada."

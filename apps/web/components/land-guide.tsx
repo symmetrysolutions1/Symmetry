@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { Farm, FarmMissionId, Land } from "./land-model";
 import { learningImpact, missionStepProgress, type GuideActivity } from "./land-missions";
-import { selectedGuide } from "./land-guide-characters";
+import { guideCharacters, selectedGuide, type GuideCharacterId } from "./land-guide-characters";
 import { welcomeRoute, plantingRoute, welcomeChain, welcomeMessage, welcomeFacts, lessonPlot, lessonSettings, type WelcomeAction, type GuideFacts } from "./land-welcome";
 import { reviewNeighbors, RouteStar } from "./land-guide-chain";
 import { LandRouteCard } from "./land-route-card";
@@ -15,7 +15,7 @@ import type { GuideChain } from "./land-guide-progress";
 import styles from "./land-guide.module.css";
 
 type Settings = NonNullable<Land["guide"]>;
-export type RouteAction = Extract<WelcomeAction, "create-farm" | "add-plot" | "resize-plot" | "plant" | "inspect-crop">
+export type RouteAction = Extract<WelcomeAction, "create-farm" | "add-plot" | "resize-plot" | "plant" | "inspect-crop" | "inspect-home">
   | "harvest" | "animal-stock" | "stock" | "market" | "improve";
 
 export function LandGuide({ land, farm, busy, ready, writeError, activity = "idle", onSettings, onAction, onAnimalAction, onFocus }: {
@@ -23,7 +23,9 @@ export function LandGuide({ land, farm, busy, ready, writeError, activity = "idl
   onSettings: (settings: Partial<Settings>) => void; onAction: (action: RouteAction) => void;
   onAnimalAction: () => void; onFocus: (mission: FarmMissionId) => void;
 }) {
-  const character = selectedGuide(land.guide);
+  const savedCharacter = selectedGuide(land.guide);
+  const [characterDraft, setCharacterDraft] = useState<GuideCharacterId>();
+  const character = guideCharacters.find(item => item.id === characterDraft) ?? savedCharacter;
   const route = welcomeRoute(land, farm);
   const welcomeDone = Boolean(land.guide?.welcomeFinished || route.complete ||
     Object.values(land.guide?.welcomeLessons ?? {}).some(ids => ids.includes("lot-expand")));
@@ -92,7 +94,7 @@ export function LandGuide({ land, farm, busy, ready, writeError, activity = "idl
       <RouteStar /><span className={styles.launcherLabel}>Mi ruta</span><small>{summary}</small>
     </button></div></>;
   if (chapter === 3 && farm) return <>{nav}<LandAnimalGuide key={farmKey} land={land} farm={farm} ready={ready} writeError={writeError}
-    onSettings={onSettings} onAction={() => { setView({ farm: farmKey, chapter: 3 }); onAnimalAction(); }} onFinish={() => openChapter(4)} routeStage={routeStage} /></>;
+    onSettings={onSettings} onAction={() => { setView({ farm: farmKey, chapter: 3 }); onAnimalAction(); }} onFinish={() => { setView(undefined); onSettings({ minimized: true }); }} routeStage={routeStage} /></>;
 
   const chain: GuideChain = chapter < 2 ? welcomeChain(lessons, index, chapter === 0 ? "Bienvenida" : "Mi ruta") : {
     title: phase.label, active: index, complete: phase.complete,
@@ -111,6 +113,7 @@ export function LandGuide({ land, farm, busy, ready, writeError, activity = "idl
   }
   function dismiss() {
     setManual(null);
+    setCharacterDraft(undefined);
     onSettings({ explainedSteps: [...new Set([...(land.guide?.explainedSteps ?? []), checkpoint])] });
   }
   const crop = farm && lessonPlot(land, farm, "inspect-crop");
@@ -153,13 +156,18 @@ export function LandGuide({ land, farm, busy, ready, writeError, activity = "idl
       ["Energía solar", farm?.improvements.includes("solar") ? "Instalada" : "Sin instalar"]] : undefined;
 
   function finishChapter() {
-    if (chapter === 5) { setReview(undefined); onSettings({ minimized: true }); }
-    else openChapter(chapter === 1 ? 3 : chapter === 3 ? 4 : chapter === 4 ? 2 : 5);
+    setView(undefined);
+    setReview(undefined);
+    setImpactOpen(false);
+    setManual(null);
+    onSettings({ minimized: true });
   }
-  const nextLabel = chapter === 1 ? "Ir a Animales" : chapter === 4 ? "Ir a Cosecha" : chapter === 2 ? "Ir a Mercado" : "Terminar mi ruta";
+  const nextLabel = "Finalizar " + (chapter === 0 ? step.phase : phase.label).toLocaleLowerCase("es-CO");
+  const closesWelcomePhase = chapter === 0 && step.action !== "choose-guide" && route.steps[index + 1]?.phase !== step.phase;
   const actionLabel = writeError ? "Entendido" : needsFarm ? "Ubicar finca" : reviewing
     ? next ? next.id === "lot-purpose" ? "Revisar primer lote" : next.id === "plant-status" ? "Revisar mi siembra" : "Siguiente paso" : nextLabel
-    : chapter < 2 ? step.action === "inspect-crop" && !crop ? "Siguiente paso" : step.action === "resize-plot" && noPlot ? "Añadir lote" : step.label
+    : chapter < 2 ? closesWelcomePhase || step.action === "finish" ? "Finalizar " + step.phase.toLocaleLowerCase("es-CO")
+      : step.action === "inspect-crop" && !crop ? "Siguiente paso" : step.action === "resize-plot" && noPlot ? "Añadir lote" : step.label
     : finished ? nextLabel : chapter === 2 ? needsPlant ? "Preparar siembra" : harvestStep.label
     : chapter === 5 ? harvestStep.label
     : index === 0 ? "Buscar mi finca" : "Elegir mejora";
@@ -171,10 +179,12 @@ export function LandGuide({ land, farm, busy, ready, writeError, activity = "idl
     if (chapter < 2) {
       if (step.action === "choose-guide") {
         onSettings({ characterId: character.id, characterConfirmed: true, samiSeen: true, introSeen: true, welcomeLessons: land.guide?.welcomeLessons ?? {} });
+        setCharacterDraft(undefined);
       } else if (step.action === "resize-plot" && noPlot) onAction("add-plot");
-      else if ((step.action === "lesson" || step.action === "finish" || (step.action === "inspect-crop" && !crop)) && farm) {
-        onSettings({ ...lessonSettings(land, farm, step.id), ...(step.id === "lot-expand" ? { welcomeFinished: true } : {}) });
-        if (step.action === "finish") { setView({ farm: farmKey, chapter: chapter === 0 ? 1 : 3 }); setReview(undefined); }
+      else if ((step.action === "lesson" || step.action === "finish" || step.action === "inspect-home" || (step.action === "inspect-crop" && !crop)) && farm) {
+        onSettings({ ...lessonSettings(land, farm, step.id), ...(step.id === "lot-expand" ? { welcomeFinished: true } : {}), ...((step.action === "finish" || closesWelcomePhase) ? { minimized: true } : {}) });
+        if (step.action === "finish") setReview(undefined);
+        if (step.action === "inspect-home") onAction("inspect-home");
       } else onAction(step.action as RouteAction);
     } else {
       setView({ farm: farmKey, chapter });
@@ -193,7 +203,7 @@ export function LandGuide({ land, farm, busy, ready, writeError, activity = "idl
   const arrows = { onPrevious: previous ? () => selectStep(previous.id) : undefined, onNext: next ? () => selectStep(next.id) : undefined };
   return <>{nav}{speaking ? <SamiScene key={checkpoint} facts={facts} cue={{ gesture: step.gesture, title, message }} stepLabel={chain.title}
       chain={chain} character={character} showChain welcome={step.action === "choose-guide"} ready={canAct}
-      onSelectCharacter={step.action === "choose-guide" && !step.complete ? id => onSettings({ characterId: id }) : undefined}
+      onSelectCharacter={step.action === "choose-guide" && !step.complete ? setCharacterDraft : undefined}
       illustration={{ model, label: step.phase }} onShowMap={farm ? () => { dismiss(); onFocus(step.mission); } : undefined}
       onStepSelect={selectStep} {...arrows} actionLabel={actionLabel} onAction={act} onDismiss={dismiss} />
     : <LandRouteCard key={checkpoint + "/" + reviewing + "/" + finished} phase={phase.label} farmName={farm?.name ?? "Tu primera finca"}

@@ -40,11 +40,20 @@ export function SamiScene({ facts, cue, stepLabel, chain, showChain = false, act
     };
   }, []);
 
+  useEffect(() => {
+    for (const item of guideCharacters) {
+      const image = new window.Image();
+      image.decoding = "async";
+      image.src = `/land/guides/${item.image}`;
+      void image.decode().catch(() => undefined);
+    }
+  }, []);
+
   function finish(callback: () => void) { callback(); }
 
   return <dialog ref={dialog} className={styles.dialog} data-sami-scene aria-labelledby={id + "-title"} aria-describedby={id + "-message"}
     onCancel={event => { event.preventDefault(); finish(onDismiss); }}>
-    <div className={styles.scene} data-gesture={cue.gesture} data-character={character.id}
+    <div className={styles.scene} data-gesture={cue.gesture} data-character={character.id} data-speaking={!onSelectCharacter}
       onKeyDown={event => {
         if (!onSelectCharacter || !["ArrowLeft", "ArrowRight"].includes(event.key) || (event.target as HTMLElement).closest("ol")) return;
         event.preventDefault(); changeCharacter(event.key === "ArrowLeft" ? -1 : 1);
@@ -61,6 +70,7 @@ export function SamiScene({ facts, cue, stepLabel, chain, showChain = false, act
         </button>
       </>}
       </div>
+      <div className={styles.speechBubble}>
       <section className={styles.speech} data-welcome={welcome}>
         <div className={styles.speechHeader}>
           <div className={styles.speaker}><strong>{guideName}</strong></div>
@@ -85,6 +95,7 @@ export function SamiScene({ facts, cue, stepLabel, chain, showChain = false, act
         <GuideActionBar label={ready ? actionLabel : "Cargando el mapa…"} disabled={!ready} onAction={() => finish(onAction)}
           onPrevious={onPrevious ? () => finish(onPrevious) : undefined} onNext={onNext ? () => finish(onNext) : undefined} />
       </section>
+      </div>
     </div>
   </dialog>;
 }
