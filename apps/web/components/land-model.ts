@@ -15,6 +15,7 @@ export const livestock = [
 ] as const;
 export type LivestockBuild = (typeof livestock)[number];
 export type FarmStructure = { kind: LivestockBuild["id"]; location: Coordinate; points?: Coordinate[]; lastFedAt?: string; soldAnimals?: number };
+export type SolarInstallation = { id: string; mount: "ground" | "roof"; roof?: "house" | LivestockBuild["id"]; location: Coordinate; width: number; depth: number; count: number };
 export type FarmRelief = { source: "copernicus-dem"; heights: number[]; width?: number; depth?: number };
 export const reliefOffsets = [-50, -25, 0, 25, 50] as const;
 export const FARM_PLACEMENT_HEIGHT = 458;
@@ -46,7 +47,7 @@ export const fertilizers = [
   { id: "potassium", name: "Potásico", use: "Apoya el vigor de la planta y el desarrollo del fruto.", effect: "Vigor reforzado" },
 ] as const;
 export type Fertilizer = (typeof fertilizers)[number]["id"];
-export type Farm = { id: string; name: string; center: Coordinate; houseLocation?: Coordinate; houseBearing?: number; improvements: string[]; width?: number; depth?: number; bearing?: number; relief?: FarmRelief; structures?: FarmStructure[]; boundary?: Coordinate[]; journey?: FarmJourney };
+export type Farm = { id: string; name: string; center: Coordinate; houseLocation?: Coordinate; houseBearing?: number; improvements: string[]; solarInstallations?: SolarInstallation[]; width?: number; depth?: number; bearing?: number; relief?: FarmRelief; structures?: FarmStructure[]; boundary?: Coordinate[]; journey?: FarmJourney };
 export type Plot = {
   id: string;
   farmId: string;
@@ -149,6 +150,7 @@ export function transformFarmGeometry(farm: Farm, plots: Plot[], center: Coordin
         location: transform(structure.location),
         points: structure.points?.map(transform),
       })),
+      solarInstallations: farm.solarInstallations?.map((installation) => ({ ...installation, location: transform(installation.location) })),
     },
     plots: plots.map((plot) => plot.farmId === farm.id ? { ...plot, points: plot.points.map(transform) } : plot),
   };
@@ -247,7 +249,13 @@ export function farmStructureError(farm: Farm, point: Coordinate, plots: Plot[],
   if (plots.some((plot) => plot.farmId === farm.id && overlaps(footprint, plot.points))) {
     return "Elige un espacio que no se superponga a un lote registrado.";
   }
+  if (farm.solarInstallations?.some(item => item.mount === "ground" && overlaps(footprint, solarAreaPoints(farm, item)))) return "Ese espacio tiene paneles solares.";
   return "";
+}
+
+function solarAreaPoints(farm: Farm, item: SolarInstallation): Coordinate[] {
+  const [east, north] = toFarmMeters(farm, item.location);
+  return rectangle(farm, east - item.width / 2, north - item.depth / 2, item.width, item.depth);
 }
 
 export function farmHousePlacementError(farm: Farm, center: Coordinate, plots: Plot[]) {
@@ -258,6 +266,7 @@ export function farmHousePlacementError(farm: Farm, center: Coordinate, plots: P
     const build = livestock.find((candidate) => candidate.id === item.kind);
     return build && overlaps(house, animalStructureFootprint(farm, item));
   })) return "La casa no puede superponerse a una construcción animal.";
+  if (farm.solarInstallations?.some(item => item.mount === "ground" && overlaps(house, solarAreaPoints(farm, item)))) return "La casa no puede cubrir un área solar.";
   return "";
 }
 
@@ -377,6 +386,7 @@ export function validatePlot(farm: Farm, plot: Plot, points: Coordinate[], saved
   if (saved.some((other) => other.farmId === farm.id && other.id !== plot.id && overlaps(points, other.points))) {
     return "El contorno se superpone a otro lote registrado.";
   }
+  if (farm.solarInstallations?.some(item => item.id !== plot.id && item.mount === "ground" && overlaps(points, solarAreaPoints(farm, item)))) return "El contorno se superpone a un área solar.";
   if (overlapsFarmBuilding(farm, points)) return "El contorno ocupa el espacio de una construcción.";
   return "";
 }

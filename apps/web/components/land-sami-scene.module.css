@@ -104,16 +104,15 @@
 }
 .speech p { color: #fff; }
 .activeStep { color: var(--orange, #ff4e20); }
-.actionBar { position: relative; flex: none; box-sizing: border-box; width: 301px; max-width: 100%; height: 30px; margin: 0 auto; overflow: hidden; border-radius: 7px; }
-.actionBar .mainAction { position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 30px; min-height: 0; margin: 0; padding: 0 32px; overflow: hidden; border: 1px solid #c6f4ff; border-radius: 7px; background: #80dfff; color: #000; font: inherit; font-weight: 400 !important; line-height: normal; text-align: center; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-.actionBar .navArrow { position: absolute; z-index: 1; top: 1px; bottom: 1px; display: grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; min-height: 0; margin: 0; padding: 5px; border: 0; border-radius: 0; background: transparent; color: #173c4c; cursor: pointer; }
-.arrowPrevious { left: 1px; }
-.arrowNext { right: 1px; }
+.actionBar { display: grid; grid-template-columns: 27px minmax(0, 1fr) 27px; align-items: center; gap: 4px; flex: none; box-sizing: border-box; width: 301px; max-width: 100%; height: 30px; margin: 0 auto; }
+.actionBar .mainAction { box-sizing: border-box; width: 100%; height: 30px; min-height: 0; margin: 0; padding: 0 6px; overflow: hidden; border: 1px solid #c6f4ff; border-radius: 7px; background: #80dfff; color: #000; font: inherit; font-weight: 400 !important; line-height: normal; text-align: center; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.actionBar .navArrow { display: grid; place-items: center; box-sizing: border-box; width: 27px; height: 30px; min-height: 0; margin: 0; padding: 5px; border: 0; background: transparent; color: #80dfff; cursor: pointer; }
 .navArrow svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .actionBar .mainAction:hover { background: #b4efff; }
 .actionBar[data-tone="orange"] .mainAction { background: var(--orange, #ff4e20); border-color: #ff9a73; color: #000; }
 .actionBar[data-tone="orange"] .mainAction:hover { background: #ff6940; }
-.actionBar .navArrow:hover { background: transparent; color: #081622; }
+.actionBar[data-tone="orange"] .navArrow { color: #fff; }
+.actionBar .navArrow:hover { background: transparent; color: #b4efff; }
 .actionBar button:disabled { cursor: default; opacity: .4; }
 .actionBar button:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
 .lessonHeading { display: flex; align-items: center; gap: 10px; margin: 6px 0 9px; }
