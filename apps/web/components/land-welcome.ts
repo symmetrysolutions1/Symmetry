@@ -1,17 +1,17 @@
-import { area, cropCycles, farmBoundary, toFarmMeters, type Coordinate, type Farm, type FarmMissionId, type Land } from "./land-model";
+import { animalStructureFootprint, area, cropCycles, farmBoundary, farmHouseFootprint, toFarmMeters, type Coordinate, type Farm, type FarmMissionId, type Land } from "./land-model";
 import { missionProgress } from "./land-missions";
 import type { SamiGesture } from "./land-sami";
 import type { GuideChain } from "./land-guide-progress";
 
-export type WelcomeAction = "choose-guide" | "create-farm" | "add-plot" | "resize-plot" | "inspect-crop" | "plant" | "lesson" | "finish";
+export type WelcomeAction = "choose-guide" | "create-farm" | "add-plot" | "resize-plot" | "inspect-crop" | "inspect-home" | "plant" | "lesson" | "finish";
 type WelcomeStep = { id: string; phase: string; title: string; message: string; action: WelcomeAction; label: string; mission: FarmMissionId; gesture: SamiGesture; model: string };
 export const welcomeSteps: readonly WelcomeStep[] = [
   { id: "guide", phase: "Acompañante", title: "Elige a tu acompañante", message: "Usa las flechas para conocernos. Elige quién te acompañará a sembrar. Después puedes cambiar en Centro de gestión.", action: "choose-guide", label: "Elegir acompañante", mission: "territory", gesture: "welcome", model: "finca-primer-plano" },
-  { id: "farm-place", phase: "Finca", title: "¿Dónde ponemos la finca?", message: "Mueve el mapa hasta encontrar tu terreno. Revisa el borde naranja y toca Definir finca.", action: "create-farm", label: "Ubicar mi finca", mission: "territory", gesture: "point", model: "finca-primer-plano" },
-  { id: "farm-home", phase: "Finca", title: "Conoce tu finca", message: "La cuadrícula te ayuda a repartir el terreno entre lotes y corrales. Puedes mover la casa sin mover el terreno.", action: "lesson", label: "Conocer el silo", mission: "territory", gesture: "point", model: "finca-primer-plano" },
-  { id: "farm-silo", phase: "Finca", title: "¿Para qué sirve el silo?", message: "Junto a la casa está el silo. Allí se guardan los granos secos. En Centro de gestión → Almacenamiento puedes consultar tus cosechas.", action: "lesson", label: "Conocer los lotes", mission: "territory", gesture: "point", model: "finca-primer-plano" },
-  { id: "lot-place", phase: "Lotes", title: "Hagamos tu primer lote", message: "Aquí crecerá tu cultivo. Busca un espacio libre dentro de la finca, lejos de la casa. Cuando te guste el lugar, toca Añadir lote.", action: "add-plot", label: "Añadir mi primer lote", mission: "planting", gesture: "point", model: "lote-listo" },
-  { id: "lot-purpose", phase: "Lotes", title: "¿Ampliamos el lote?", message: "Abramos el lote en primer plano. Allí te mostraré cómo cambiar su tamaño o dejarlo como está.", action: "resize-plot", label: "Ver mi lote", mission: "planting", gesture: "point", model: "lote-listo" },
+  { id: "farm-place", phase: "Finca", title: "¿Dónde ponemos la finca?", message: "Desliza el mapa.\n\nCuando el terreno esté listo, toca Definir finca.", action: "create-farm", label: "Ubicar mi finca", mission: "territory", gesture: "point", model: "finca-primer-plano" },
+  { id: "farm-home", phase: "Finca", title: "Conoce tu finca", message: "Esta es tu finca. La cuadrícula muestra el terreno que puedes organizar.\n\nRevisa sus dimensiones y área. Luego acercaremos la casa para conocer el silo.", action: "inspect-home", label: "Conocer el silo", mission: "territory", gesture: "point", model: "finca-primer-plano" },
+  { id: "farm-silo", phase: "Finca", title: "El silo, los lotes y el área libre", message: "El silo guarda los granos secos de la cosecha.\n\nEl lote es el espacio donde siembras. El área libre puede servir para otros lotes, corrales o construcciones.\n\nPuedes ampliar un lote con Modificar área o crear varios lotes.", action: "lesson", label: "Conocer los lotes", mission: "territory", gesture: "point", model: "finca-primer-plano" },
+  { id: "lot-place", phase: "Lotes", title: "Hagamos tu primer lote", message: "Elige un espacio libre dentro de la finca.\n\nDesliza el mapa hasta acomodar el lote y toca Añadir lote.", action: "add-plot", label: "Añadir mi primer lote", mission: "planting", gesture: "point", model: "lote-listo" },
+  { id: "lot-purpose", phase: "Lotes", title: "¿Ampliamos el lote?", message: "Ahora lo veremos de cerca.\n\nToca Ver mi lote para abrir sus herramientas y aprender a modificar el área.", action: "resize-plot", label: "Ver mi lote", mission: "planting", gesture: "point", model: "lote-listo" },
   { id: "lot-expand", phase: "Lotes", title: "¡Ya podemos sembrar!", message: "Para sembrar más de lo mismo, amplía este lote. Para otro cultivo, crea uno al lado. Te recomiendo empezar con una sola siembra.", action: "finish", label: "Ir a Siembra", mission: "planting", gesture: "celebrate", model: "lote-listo" },
 ];
 
@@ -75,6 +75,15 @@ function groundFacts(farm: Farm, name: string, points: Coordinate[], type: "Lote
 export function welcomeFacts(step: WelcomeStep, land: Land, farm?: Farm): GuideFacts | undefined {
   if (!farm) return;
   if (step.id === "farm-home") return groundFacts(farm, farm.name, farmBoundary(farm), "Finca");
+  if (step.id === "farm-silo") {
+    const total = area(farm, farmBoundary(farm));
+    const plots = land.plots.filter(plot => plot.farmId === farm.id).reduce((sum, plot) => sum + area(farm, plot.points), 0);
+    const house = area(farm, farmHouseFootprint(farm));
+    const buildings = (farm.structures ?? []).reduce((sum, structure) => sum + area(farm, structure.points ?? animalStructureFootprint(farm, structure)), 0);
+    const solar = (farm.solarInstallations ?? []).filter(item => item.mount === "ground").reduce((sum, item) => sum + item.width * item.depth, 0);
+    return [["Finca", farm.name], ["Lotes", String(land.plots.filter(plot => plot.farmId === farm.id).length)],
+      ["Área libre aprox.", number.format(Math.max(0, total - plots - house - buildings - solar)) + " m²"]];
+  }
   if (step.phase === "Lotes" && step.id !== "lot-place") {
     const plot = lessonPlot(land, farm, "resize-plot");
     if (plot) return groundFacts(farm, plot.name, plot.points, "Lote");
@@ -102,7 +111,7 @@ export function lessonSettings(land: Land, farm: Farm, lesson: string): Partial<
   const lessons = { ...land.guide?.welcomeLessons };
   if (land.guide?.welcomeLessons === undefined) {
     for (const owner of land.farms) if (welcomeRoute(land, owner).complete) {
-      lessons[owner.id] = [...welcomeSteps, ...plantingSteps].filter(step => ["lesson", "finish", "resize-plot", "inspect-crop"].includes(step.action)).map(step => step.id);
+      lessons[owner.id] = [...welcomeSteps, ...plantingSteps].filter(step => ["lesson", "finish", "resize-plot", "inspect-home", "inspect-crop"].includes(step.action)).map(step => step.id);
       if (land.guide?.animalsStarted) lessons[owner.id].push("animals-started");
     }
   }

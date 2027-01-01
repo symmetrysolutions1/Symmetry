@@ -1,10 +1,10 @@
 import type { Land } from "./land-model";
 
 export const guideCharacters = [
-  { id: "isidro", name: "Don Isidro", image: "isidro-animated-v2.webp" },
-  { id: "aurelio", name: "Don Aurelio", image: "aurelio-animated-v2.webp" },
-  { id: "benicio", name: "Don Benicio", image: "benicio-animated-v2.webp" },
-  { id: "elias", name: "Don Elías", image: "elias-animated-v2.webp" },
+  { id: "isidro", name: "Don Isidro", image: "isidro-render-v3.webp" },
+  { id: "aurelio", name: "Don Aurelio", image: "aurelio-render-v3.webp" },
+  { id: "benicio", name: "Don Benicio", image: "benicio-render-v3.webp" },
+  { id: "elias", name: "Don Elías", image: "elias-render-v3.webp" },
   { id: "jacinto", name: "Don Jacinto", image: "jacinto-v3.webp" },
 ] as const;
 export type GuideCharacter = (typeof guideCharacters)[number];

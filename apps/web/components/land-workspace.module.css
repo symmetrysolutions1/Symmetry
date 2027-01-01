@@ -527,7 +527,9 @@
 .walkthroughBadge { position: absolute; z-index: 94; top: 66px; right: 14px; padding: 4px 7px; border: 1px solid #376478; border-radius: 5px; background: #081622ef; color: #b9dce7; font: 600 8px/1.3 system-ui, sans-serif; pointer-events: none; }
 
 .mapCoach, .plantCoach { display: flex; align-items: center; gap: 7px; color: white; font: 500 12px/1.3 system-ui,sans-serif; }
-.mapCoach { position: absolute; z-index: 101; top: 126px; left: 50%; transform: translateX(-50%); box-sizing: border-box; width: min(338px, calc(100% - 24px)); padding: 5px 10px 5px 2px; border: 1px solid #4895ae; border-radius: 15px; background: #081622; box-shadow: 0 4px 12px #0005; pointer-events: none; }
+.mapCoach { position: absolute; z-index: 125; top: 126px; left: 50%; transform: translateX(-50%); box-sizing: border-box; width: min(338px, calc(100% - 24px)); padding: 7px 10px 7px 2px; border: 1px solid #4895ae; border-radius: 16px; background: #081622f7; box-shadow: 0 7px 20px #0008; pointer-events: none; }
+.mapCoach::before { position: absolute; z-index: 0; bottom: 19px; left: -8px; width: 14px; height: 14px; transform: rotate(45deg); border-bottom: 1px solid #4895ae; border-left: 1px solid #4895ae; background: #081622; content: ""; }
+.mapCoach > div { position: relative; z-index: 1; white-space: pre-line; }
 .mapCoach svg, .plantCoach svg { flex: none; width: 64px; height: 64px; }
 .mapCoach strong, .plantCoach strong { display: block; color: var(--orange,#ff4e20); }
 .mapCoach button { pointer-events: auto; margin: 4px 6px 0 0; padding: 5px 10px; border: 0; border-radius: 6px; background: #80dfff; color: black; font: inherit; cursor: pointer; }
