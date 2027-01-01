@@ -111,7 +111,7 @@ export function lessonSettings(land: Land, farm: Farm, lesson: string): Partial<
   const lessons = { ...land.guide?.welcomeLessons };
   if (land.guide?.welcomeLessons === undefined) {
     for (const owner of land.farms) if (welcomeRoute(land, owner).complete) {
-      lessons[owner.id] = [...welcomeSteps, ...plantingSteps].filter(step => ["lesson", "finish", "resize-plot", "inspect-crop"].includes(step.action)).map(step => step.id);
+      lessons[owner.id] = [...welcomeSteps, ...plantingSteps].filter(step => ["lesson", "finish", "resize-plot", "inspect-home", "inspect-crop"].includes(step.action)).map(step => step.id);
       if (land.guide?.animalsStarted) lessons[owner.id].push("animals-started");
     }
   }
